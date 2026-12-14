@@ -41,7 +41,7 @@ import com.example.data.local.entity.StoreSettingsEntity
         ExpenseEntity::class,
         EmployeeEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MarketErpDatabase : RoomDatabase() {

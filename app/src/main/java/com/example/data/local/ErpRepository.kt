@@ -677,11 +677,11 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         branchNameAr = s.optString("branchNameAr", "الفرع الرئيسي"),
                         taglineEn = s.optString("taglineEn", "Fresh Quality & Everyday Value"),
                         taglineAr = s.optString("taglineAr", "جودة طازجة وأسعار يومية مميزة"),
-                        currencyEn = s.optString("currencyEn", "EGP"),
-                        currencyAr = s.optString("currencyAr", "ج.م"),
+                        currencyEn = s.optString("currencyEn", "AED"),
+                        currencyAr = s.optString("currencyAr", "د.إ"),
                         languageCode = s.optString("languageCode", "en"),
                         isDarkTheme = s.optBoolean("isDarkTheme", false),
-                        defaultDeliveryFee = s.optDouble("defaultDeliveryFee", 25.0),
+                        defaultDeliveryFee = s.optDouble("defaultDeliveryFee", 10.0),
                         receiptFooterEn = s.optString("receiptFooterEn", "Thank you for shopping with us!"),
                         receiptFooterAr = s.optString("receiptFooterAr", "شكراً لتسوقكم معنا!")
                     )

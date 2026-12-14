@@ -87,52 +87,52 @@ object SeedData {
 
         return listOf(
             // 1. Vegetables & Fruits (KG)
-            ProductEntity(departmentId = veg, nameEn = "Fresh Tomatoes", nameAr = "طماطم بلدي طازجة", barcode = "2000010000011", unitType = "KG", purchasePrice = 12.0, sellingPrice = 18.0, wholesalePrice = 15.5, stockQty = 42.5, lowStockThreshold = 10.0, expiryDateMillis = now + 5 * DAY_MS),
-            ProductEntity(departmentId = veg, nameEn = "Golden Potatoes", nameAr = "بطاطس تحمير", barcode = "2000010000028", unitType = "KG", purchasePrice = 16.0, sellingPrice = 24.0, wholesalePrice = 21.0, stockQty = 65.0, lowStockThreshold = 15.0, expiryDateMillis = now + 18 * DAY_MS),
-            ProductEntity(departmentId = veg, nameEn = "Crisp Cucumber", nameAr = "خيار صوبات طازج", barcode = "2000010000035", unitType = "KG", purchasePrice = 14.0, sellingPrice = 22.0, wholesalePrice = 19.0, stockQty = 28.0, lowStockThreshold = 8.0, expiryDateMillis = now + 4 * DAY_MS),
-            ProductEntity(departmentId = veg, nameEn = "Sweet Banana", nameAr = "موز بلدي حلو", barcode = "2000010000042", unitType = "KG", purchasePrice = 22.0, sellingPrice = 32.0, wholesalePrice = 28.0, stockQty = 19.5, lowStockThreshold = 8.0, expiryDateMillis = now + 3 * DAY_MS),
-            ProductEntity(departmentId = veg, nameEn = "Red Apples", nameAr = "تفاح أحمر مستورد", barcode = "2000010000059", unitType = "KG", purchasePrice = 55.0, sellingPrice = 75.0, wholesalePrice = 68.0, stockQty = 24.0, lowStockThreshold = 6.0, expiryDateMillis = now + 14 * DAY_MS),
+            ProductEntity(departmentId = veg, nameEn = "Fresh Tomatoes", nameAr = "طماطم طازجة", barcode = "2000010000011", unitType = "KG", purchasePrice = 4.5, sellingPrice = 7.5, wholesalePrice = 6.5, stockQty = 42.5, lowStockThreshold = 10.0, expiryDateMillis = now + 5 * DAY_MS),
+            ProductEntity(departmentId = veg, nameEn = "Golden Potatoes", nameAr = "بطاطس ذهبية", barcode = "2000010000028", unitType = "KG", purchasePrice = 5.0, sellingPrice = 8.0, wholesalePrice = 7.0, stockQty = 65.0, lowStockThreshold = 15.0, expiryDateMillis = now + 18 * DAY_MS),
+            ProductEntity(departmentId = veg, nameEn = "Crisp Cucumber", nameAr = "خيار طازج", barcode = "2000010000035", unitType = "KG", purchasePrice = 5.5, sellingPrice = 8.5, wholesalePrice = 7.5, stockQty = 28.0, lowStockThreshold = 8.0, expiryDateMillis = now + 4 * DAY_MS),
+            ProductEntity(departmentId = veg, nameEn = "Sweet Banana", nameAr = "موز طازج", barcode = "2000010000042", unitType = "KG", purchasePrice = 5.0, sellingPrice = 7.5, wholesalePrice = 6.5, stockQty = 19.5, lowStockThreshold = 8.0, expiryDateMillis = now + 3 * DAY_MS),
+            ProductEntity(departmentId = veg, nameEn = "Red Apples", nameAr = "تفاح أحمر", barcode = "2000010000059", unitType = "KG", purchasePrice = 8.5, sellingPrice = 12.5, wholesalePrice = 11.0, stockQty = 24.0, lowStockThreshold = 6.0, expiryDateMillis = now + 14 * DAY_MS),
 
             // 2. Cheese & Dairy
-            ProductEntity(departmentId = dairy, nameEn = "Barrel White Cheese", nameAr = "جبنة براميلي", barcode = "6221001001014", unitType = "KG", purchasePrice = 135.0, sellingPrice = 175.0, wholesalePrice = 160.0, stockQty = 14.5, lowStockThreshold = 5.0, expiryDateMillis = now + 22 * DAY_MS),
-            ProductEntity(departmentId = dairy, nameEn = "Aged Roumy Cheese", nameAr = "جبنة رومي قديمة", barcode = "6221001001021", unitType = "KG", purchasePrice = 210.0, sellingPrice = 265.0, wholesalePrice = 245.0, stockQty = 9.0, lowStockThreshold = 4.0, expiryDateMillis = now + 45 * DAY_MS),
-            ProductEntity(departmentId = dairy, nameEn = "Full Cream Milk 1L", nameAr = "حليب كامل الدسم ١ لتر", barcode = "6221001001038", unitType = "PIECE", purchasePrice = 36.0, sellingPrice = 44.0, wholesalePrice = 41.0, stockQty = 38.0, lowStockThreshold = 12.0, expiryDateMillis = now + 6 * DAY_MS),
-            ProductEntity(departmentId = dairy, nameEn = "Natural Yogurt Cup", nameAr = "زبادي طبيعي", barcode = "6221001001045", unitType = "PIECE", purchasePrice = 7.5, sellingPrice = 10.0, wholesalePrice = 9.0, stockQty = 11.0, lowStockThreshold = 15.0, expiryDateMillis = now + 3 * DAY_MS), // low stock + near expiry
-            ProductEntity(departmentId = dairy, nameEn = "Natural Butter 250g", nameAr = "زبدة طبيعي ٢٥٠ جم", barcode = "6221001001052", unitType = "PIECE", purchasePrice = 85.0, sellingPrice = 110.0, wholesalePrice = 102.0, stockQty = 18.0, lowStockThreshold = 5.0, expiryDateMillis = now + 60 * DAY_MS),
+            ProductEntity(departmentId = dairy, nameEn = "Barrel White Cheese", nameAr = "جبنة بيضاء براميلي", barcode = "6221001001014", unitType = "KG", purchasePrice = 28.0, sellingPrice = 36.0, wholesalePrice = 33.0, stockQty = 14.5, lowStockThreshold = 5.0, expiryDateMillis = now + 22 * DAY_MS),
+            ProductEntity(departmentId = dairy, nameEn = "Aged Roumy Cheese", nameAr = "جبنة رومي قديمة", barcode = "6221001001021", unitType = "KG", purchasePrice = 42.0, sellingPrice = 54.0, wholesalePrice = 49.0, stockQty = 9.0, lowStockThreshold = 4.0, expiryDateMillis = now + 45 * DAY_MS),
+            ProductEntity(departmentId = dairy, nameEn = "Full Cream Milk 1L", nameAr = "حليب كامل الدسم ١ لتر", barcode = "6221001001038", unitType = "PIECE", purchasePrice = 5.5, sellingPrice = 7.5, wholesalePrice = 6.75, stockQty = 38.0, lowStockThreshold = 12.0, expiryDateMillis = now + 6 * DAY_MS),
+            ProductEntity(departmentId = dairy, nameEn = "Natural Yogurt Cup", nameAr = "زبادي طبيعي", barcode = "6221001001045", unitType = "PIECE", purchasePrice = 2.0, sellingPrice = 3.0, wholesalePrice = 2.5, stockQty = 11.0, lowStockThreshold = 15.0, expiryDateMillis = now + 3 * DAY_MS), // low stock + near expiry
+            ProductEntity(departmentId = dairy, nameEn = "Natural Butter 250g", nameAr = "زبدة طبيعية ٢٥٠ جم", barcode = "6221001001052", unitType = "PIECE", purchasePrice = 14.0, sellingPrice = 18.5, wholesalePrice = 17.0, stockQty = 18.0, lowStockThreshold = 5.0, expiryDateMillis = now + 60 * DAY_MS),
 
             // 3. Meat & Frozen
-            ProductEntity(departmentId = meat, nameEn = "Fresh Minced Beef", nameAr = "لحم مفروم طازج", barcode = "6222002002011", unitType = "KG", purchasePrice = 320.0, sellingPrice = 390.0, wholesalePrice = 365.0, stockQty = 12.0, lowStockThreshold = 4.0, expiryDateMillis = now + 4 * DAY_MS),
-            ProductEntity(departmentId = meat, nameEn = "Chicken Fillet / Pane", nameAr = "صدور دجاج بانيه", barcode = "6222002002028", unitType = "KG", purchasePrice = 165.0, sellingPrice = 215.0, wholesalePrice = 198.0, stockQty = 16.5, lowStockThreshold = 5.0, expiryDateMillis = now + 5 * DAY_MS),
-            ProductEntity(departmentId = meat, nameEn = "Frozen Beef Kofta 900g", nameAr = "كفتة لحم مجمدة ٩٠٠ جم", barcode = "6222002002035", unitType = "PIECE", purchasePrice = 140.0, sellingPrice = 180.0, wholesalePrice = 168.0, stockQty = 15.0, lowStockThreshold = 5.0, expiryDateMillis = now + 90 * DAY_MS),
-            ProductEntity(departmentId = meat, nameEn = "Beef Burgers 10pcs", nameAr = "برجر لحم ١٠ قطع", barcode = "6222002002042", unitType = "PIECE", purchasePrice = 125.0, sellingPrice = 160.0, wholesalePrice = 150.0, stockQty = 4.0, lowStockThreshold = 6.0, expiryDateMillis = now + 75 * DAY_MS), // low stock
+            ProductEntity(departmentId = meat, nameEn = "Fresh Minced Beef", nameAr = "لحم مفروم طازج", barcode = "6222002002011", unitType = "KG", purchasePrice = 36.0, sellingPrice = 46.0, wholesalePrice = 42.0, stockQty = 12.0, lowStockThreshold = 4.0, expiryDateMillis = now + 4 * DAY_MS),
+            ProductEntity(departmentId = meat, nameEn = "Chicken Fillet / Pane", nameAr = "صدور دجاج بانيه", barcode = "6222002002028", unitType = "KG", purchasePrice = 22.0, sellingPrice = 29.0, wholesalePrice = 26.5, stockQty = 16.5, lowStockThreshold = 5.0, expiryDateMillis = now + 5 * DAY_MS),
+            ProductEntity(departmentId = meat, nameEn = "Frozen Beef Kofta 900g", nameAr = "كفتة لحم مجمدة ٩٠٠ جم", barcode = "6222002002035", unitType = "PIECE", purchasePrice = 24.0, sellingPrice = 32.0, wholesalePrice = 29.0, stockQty = 15.0, lowStockThreshold = 5.0, expiryDateMillis = now + 90 * DAY_MS),
+            ProductEntity(departmentId = meat, nameEn = "Beef Burgers 10pcs", nameAr = "برجر لحم ١٠ قطع", barcode = "6222002002042", unitType = "PIECE", purchasePrice = 21.0, sellingPrice = 28.0, wholesalePrice = 25.5, stockQty = 4.0, lowStockThreshold = 6.0, expiryDateMillis = now + 75 * DAY_MS), // low stock
 
             // 4. Beverages & Juices
-            ProductEntity(departmentId = bev, nameEn = "Orange Juice 1L", nameAr = "عصير برتقال ١ لتر", barcode = "6223003003018", unitType = "PIECE", purchasePrice = 28.0, sellingPrice = 38.0, wholesalePrice = 35.0, stockQty = 32.0, lowStockThreshold = 10.0, expiryDateMillis = now + 40 * DAY_MS),
-            ProductEntity(departmentId = bev, nameEn = "Sparkling Cola 330ml", nameAr = "كولا فوارة ٣٣٠ مل", barcode = "6223003003025", unitType = "PIECE", purchasePrice = 11.0, sellingPrice = 15.0, wholesalePrice = 13.5, stockQty = 72.0, lowStockThreshold = 20.0, expiryDateMillis = now + 180 * DAY_MS),
-            ProductEntity(departmentId = bev, nameEn = "Mineral Water 1.5L", nameAr = "مياه معدنية ١.٥ لتر", barcode = "6223003003032", unitType = "PIECE", purchasePrice = 6.5, sellingPrice = 10.0, wholesalePrice = 8.5, stockQty = 96.0, lowStockThreshold = 24.0, expiryDateMillis = now + 300 * DAY_MS),
+            ProductEntity(departmentId = bev, nameEn = "Orange Juice 1L", nameAr = "عصير برتقال ١ لتر", barcode = "6223003003018", unitType = "PIECE", purchasePrice = 7.5, sellingPrice = 10.5, wholesalePrice = 9.5, stockQty = 32.0, lowStockThreshold = 10.0, expiryDateMillis = now + 40 * DAY_MS),
+            ProductEntity(departmentId = bev, nameEn = "Sparkling Cola 330ml", nameAr = "كولا فوارة ٣٣٠ مل", barcode = "6223003003025", unitType = "PIECE", purchasePrice = 2.5, sellingPrice = 3.5, wholesalePrice = 3.0, stockQty = 72.0, lowStockThreshold = 20.0, expiryDateMillis = now + 180 * DAY_MS),
+            ProductEntity(departmentId = bev, nameEn = "Mineral Water 1.5L", nameAr = "مياه معدنية ١.٥ لتر", barcode = "6223003003032", unitType = "PIECE", purchasePrice = 1.5, sellingPrice = 2.5, wholesalePrice = 2.0, stockQty = 96.0, lowStockThreshold = 24.0, expiryDateMillis = now + 300 * DAY_MS),
 
             // 5. Grocery & Canned Goods
-            ProductEntity(departmentId = groc, nameEn = "Egyptian White Rice 1kg", nameAr = "أرز أبيض مصري ١ كجم", barcode = "6224004004015", unitType = "PIECE", purchasePrice = 26.0, sellingPrice = 34.0, wholesalePrice = 31.0, stockQty = 55.0, lowStockThreshold = 15.0, expiryDateMillis = now + 240 * DAY_MS),
-            ProductEntity(departmentId = groc, nameEn = "Sunflower Oil 800ml", nameAr = "زيت عباد الشمس ٨٠٠ مل", barcode = "6224004004022", unitType = "PIECE", purchasePrice = 58.0, sellingPrice = 72.0, wholesalePrice = 67.0, stockQty = 34.0, lowStockThreshold = 10.0, expiryDateMillis = now + 210 * DAY_MS),
-            ProductEntity(departmentId = groc, nameEn = "Tomato Paste Jar 400g", nameAr = "برطمان صلصة طماطم ٤٠٠ جم", barcode = "6224004004039", unitType = "PIECE", purchasePrice = 20.0, sellingPrice = 28.0, wholesalePrice = 25.0, stockQty = 40.0, lowStockThreshold = 10.0, expiryDateMillis = now + 180 * DAY_MS),
-            ProductEntity(departmentId = groc, nameEn = "Canned Tuna Chunks", nameAr = "تونة قطع مفتتة", barcode = "6224004004046", unitType = "PIECE", purchasePrice = 45.0, sellingPrice = 58.0, wholesalePrice = 54.0, stockQty = 26.0, lowStockThreshold = 8.0, expiryDateMillis = now + 365 * DAY_MS),
+            ProductEntity(departmentId = groc, nameEn = "White Basmati Rice 1kg", nameAr = "أرز بسمتي أبيض ١ كجم", barcode = "6224004004015", unitType = "PIECE", purchasePrice = 6.5, sellingPrice = 9.0, wholesalePrice = 8.0, stockQty = 55.0, lowStockThreshold = 15.0, expiryDateMillis = now + 240 * DAY_MS),
+            ProductEntity(departmentId = groc, nameEn = "Sunflower Oil 800ml", nameAr = "زيت عباد الشمس ٨٠٠ مل", barcode = "6224004004022", unitType = "PIECE", purchasePrice = 11.0, sellingPrice = 14.5, wholesalePrice = 13.5, stockQty = 34.0, lowStockThreshold = 10.0, expiryDateMillis = now + 210 * DAY_MS),
+            ProductEntity(departmentId = groc, nameEn = "Tomato Paste Jar 400g", nameAr = "برطمان صلصة طماطم ٤٠٠ جم", barcode = "6224004004039", unitType = "PIECE", purchasePrice = 4.5, sellingPrice = 6.5, wholesalePrice = 5.75, stockQty = 40.0, lowStockThreshold = 10.0, expiryDateMillis = now + 180 * DAY_MS),
+            ProductEntity(departmentId = groc, nameEn = "Canned Tuna Chunks", nameAr = "تونة قطع مفتتة", barcode = "6224004004046", unitType = "PIECE", purchasePrice = 7.5, sellingPrice = 10.5, wholesalePrice = 9.5, stockQty = 26.0, lowStockThreshold = 8.0, expiryDateMillis = now + 365 * DAY_MS),
 
             // 6. Bakery & Pastries
-            ProductEntity(departmentId = bak, nameEn = "Fresh Bread Pack (5pcs)", nameAr = "عبوة خبز طازج (٥ أرغفة)", barcode = "6225005005012", unitType = "PIECE", purchasePrice = 10.0, sellingPrice = 15.0, wholesalePrice = 13.0, stockQty = 30.0, lowStockThreshold = 10.0, expiryDateMillis = now + 2 * DAY_MS),
-            ProductEntity(departmentId = bak, nameEn = "Butter Croissant", nameAr = "كرواسون بالزبدة", barcode = "6225005005029", unitType = "PIECE", purchasePrice = 18.0, sellingPrice = 26.0, wholesalePrice = 23.0, stockQty = 22.0, lowStockThreshold = 8.0, expiryDateMillis = now + 3 * DAY_MS),
-            ProductEntity(departmentId = bak, nameEn = "Tea Biscuits Pack", nameAr = "بسكويت شاي سادة", barcode = "6225005005036", unitType = "PIECE", purchasePrice = 9.0, sellingPrice = 14.0, wholesalePrice = 12.0, stockQty = 44.0, lowStockThreshold = 12.0, expiryDateMillis = now + 150 * DAY_MS),
+            ProductEntity(departmentId = bak, nameEn = "Fresh Bread Pack (5pcs)", nameAr = "عبوة خبز طازج (٥ أرغفة)", barcode = "6225005005012", unitType = "PIECE", purchasePrice = 3.0, sellingPrice = 4.5, wholesalePrice = 4.0, stockQty = 30.0, lowStockThreshold = 10.0, expiryDateMillis = now + 2 * DAY_MS),
+            ProductEntity(departmentId = bak, nameEn = "Butter Croissant", nameAr = "كرواسون بالزبدة", barcode = "6225005005029", unitType = "PIECE", purchasePrice = 4.0, sellingPrice = 6.0, wholesalePrice = 5.25, stockQty = 22.0, lowStockThreshold = 8.0, expiryDateMillis = now + 3 * DAY_MS),
+            ProductEntity(departmentId = bak, nameEn = "Tea Biscuits Pack", nameAr = "بسكويت شاي سادة", barcode = "6225005005036", unitType = "PIECE", purchasePrice = 2.5, sellingPrice = 4.0, wholesalePrice = 3.5, stockQty = 44.0, lowStockThreshold = 12.0, expiryDateMillis = now + 150 * DAY_MS),
 
             // 7. Detergents & Paper Goods
-            ProductEntity(departmentId = det, nameEn = "Laundry Gel 2.5L", nameAr = "جل غسيل أوتوماتيك ٢.٥ لتر", barcode = "6226006006019", unitType = "PIECE", purchasePrice = 145.0, sellingPrice = 185.0, wholesalePrice = 172.0, stockQty = 16.0, lowStockThreshold = 5.0, expiryDateMillis = null),
-            ProductEntity(departmentId = det, nameEn = "Kitchen Towels 6-Roll", nameAr = "مناديل مطبخ ٦ رول", barcode = "6226006006026", unitType = "PIECE", purchasePrice = 62.0, sellingPrice = 82.0, wholesalePrice = 76.0, stockQty = 21.0, lowStockThreshold = 6.0, expiryDateMillis = null),
-            ProductEntity(departmentId = det, nameEn = "Dishwashing Liquid 1L", nameAr = "سائل غسيل أطباق ليمون ١ لتر", barcode = "6226006006033", unitType = "PIECE", purchasePrice = 32.0, sellingPrice = 44.0, wholesalePrice = 40.0, stockQty = 3.0, lowStockThreshold = 6.0, expiryDateMillis = null) // low stock
+            ProductEntity(departmentId = det, nameEn = "Laundry Gel 2.5L", nameAr = "جل غسيل أوتوماتيك ٢.٥ لتر", barcode = "6226006006019", unitType = "PIECE", purchasePrice = 28.0, sellingPrice = 36.0, wholesalePrice = 33.0, stockQty = 16.0, lowStockThreshold = 5.0, expiryDateMillis = null),
+            ProductEntity(departmentId = det, nameEn = "Kitchen Towels 6-Roll", nameAr = "مناديل مطبخ ٦ رول", barcode = "6226006006026", unitType = "PIECE", purchasePrice = 12.0, sellingPrice = 16.5, wholesalePrice = 15.0, stockQty = 21.0, lowStockThreshold = 6.0, expiryDateMillis = null),
+            ProductEntity(departmentId = det, nameEn = "Dishwashing Liquid 1L", nameAr = "سائل غسيل أطباق ليمون ١ لتر", barcode = "6226006006033", unitType = "PIECE", purchasePrice = 7.0, sellingPrice = 10.0, wholesalePrice = 9.0, stockQty = 3.0, lowStockThreshold = 6.0, expiryDateMillis = null) // low stock
         )
     }
 
     fun defaultCustomers(now: Long = System.currentTimeMillis()): List<CustomerEntity> = listOf(
-        CustomerEntity(name = "Mahmoud Hassan", phone = "01012345678", address = "14 Abbas El-Akkad St, Apt 4", creditBalance = 220.0, createdAt = now),
-        CustomerEntity(name = "Nadia Mansour", phone = "01198765432", address = "28 Makram Ebeid St, Floor 2", creditBalance = 0.0, createdAt = now),
-        CustomerEntity(name = "Karim Adel", phone = "01255443322", address = "7 El-Tayaran St, Villa 3", creditBalance = 95.0, createdAt = now)
+        CustomerEntity(name = "Mahmoud Hassan", phone = "0501234567", address = "Al Rigga St, Bldg 14, Apt 4", creditBalance = 85.0, createdAt = now),
+        CustomerEntity(name = "Nadia Mansour", phone = "0529876543", address = "Al Nahda 2, Tower 28, Floor 2", creditBalance = 0.0, createdAt = now),
+        CustomerEntity(name = "Karim Adel", phone = "0555443322", address = "Jumeirah St, Villa 3", creditBalance = 40.0, createdAt = now)
     )
 
     fun defaultEmployees(): List<EmployeeEntity> = listOf(
@@ -151,9 +151,9 @@ object SeedData {
             wedShift = "8:00 PM to 7:00 AM",
             thuShift = "8:00 PM to 7:00 AM",
             friShift = "8:00 PM to 7:00 AM",
-            baseSalary = 7500.0,
-            advances = 500.0,
-            bonuses = 300.0,
+            baseSalary = 3200.0,
+            advances = 200.0,
+            bonuses = 150.0,
             deductions = 0.0,
             sortOrder = 1
         ),
@@ -162,7 +162,7 @@ object SeedData {
             nameEn = "Tambeer",
             nameAr = "تمبير",
             role = "COURIER",
-            phone = "01001112202",
+            phone = "0500111202",
             isCourier = true,
             regularShift = "6:00 PM to 5:00 AM",
             satShift = "6:00 PM to 5:00 AM",
@@ -172,9 +172,9 @@ object SeedData {
             wedShift = "6:00 PM to 5:00 AM",
             thuShift = "6:00 PM to 5:00 AM",
             friShift = "6:00 PM to 5:00 AM",
-            baseSalary = 6500.0,
-            advances = 300.0,
-            bonuses = 450.0,
+            baseSalary = 2800.0,
+            advances = 150.0,
+            bonuses = 200.0,
             deductions = 0.0,
             sortOrder = 2
         ),
@@ -186,7 +186,7 @@ object SeedData {
             nameEn = "Ahmed Waheed",
             nameAr = "أحمد وحيد",
             role = "MANAGER",
-            phone = "01001112203",
+            phone = "0500111203",
             isCourier = false,
             regularShift = "11:00 PM to 10:00 AM",
             satShift = "11:00 PM to 10:00 AM",
@@ -200,9 +200,9 @@ object SeedData {
             tueModified = false,
             wedModified = true,
             thuModified = false,
-            baseSalary = 9500.0,
+            baseSalary = 4500.0,
             advances = 0.0,
-            bonuses = 600.0,
+            bonuses = 300.0,
             deductions = 0.0,
             sortOrder = 3
         ),
@@ -211,7 +211,7 @@ object SeedData {
             nameEn = "Ahmed Salem",
             nameAr = "أحمد سالم",
             role = "STAFF",
-            phone = "01001112204",
+            phone = "0500111204",
             isCourier = false,
             regularShift = "7:00 PM to 6:00 AM",
             satShift = "7:00 PM to 6:00 AM",
@@ -221,9 +221,9 @@ object SeedData {
             wedShift = "OFF",
             thuShift = "7:00 PM to 6:00 AM",
             friShift = "7:00 PM to 6:00 AM",
-            baseSalary = 6200.0,
-            advances = 200.0,
-            bonuses = 150.0,
+            baseSalary = 2600.0,
+            advances = 100.0,
+            bonuses = 100.0,
             deductions = 0.0,
             sortOrder = 4
         ),
@@ -232,7 +232,7 @@ object SeedData {
             nameEn = "Yahya",
             nameAr = "يحيى",
             role = "COURIER",
-            phone = "01001112205",
+            phone = "0500111205",
             isCourier = true,
             regularShift = "7:00 PM to 6:00 AM",
             satShift = "7:00 PM to 6:00 AM",
@@ -242,10 +242,10 @@ object SeedData {
             wedShift = "7:00 PM to 6:00 AM",
             thuShift = "OFF",
             friShift = "7:00 PM to 6:00 AM",
-            baseSalary = 6400.0,
-            advances = 400.0,
-            bonuses = 250.0,
-            deductions = 100.0,
+            baseSalary = 2700.0,
+            advances = 200.0,
+            bonuses = 150.0,
+            deductions = 50.0,
             sortOrder = 5
         ),
         // 6. Ahmed El-Naggar
@@ -254,7 +254,7 @@ object SeedData {
             nameEn = "Ahmed El-Naggar",
             nameAr = "أحمد النجار",
             role = "STAFF",
-            phone = "01001112206",
+            phone = "0500111206",
             isCourier = false,
             regularShift = "11:00 PM to 11:00 AM",
             satShift = "11:00 PM to 11:00 AM",
@@ -266,9 +266,9 @@ object SeedData {
             friShift = "OFF",
             sunModified = true,
             thuModified = true,
-            baseSalary = 7200.0,
+            baseSalary = 3100.0,
             advances = 0.0,
-            bonuses = 400.0,
+            bonuses = 200.0,
             deductions = 0.0,
             sortOrder = 6
         ),
@@ -277,7 +277,7 @@ object SeedData {
             nameEn = "Islam",
             nameAr = "إسلام",
             role = "STAFF",
-            phone = "01001112207",
+            phone = "0500111207",
             isCourier = false,
             regularShift = "7:00 PM to 9:00 PM",
             satShift = "7:00 PM to 9:00 PM",
@@ -287,9 +287,9 @@ object SeedData {
             wedShift = "7:00 PM to 9:00 PM",
             thuShift = "7:00 PM to 9:00 PM",
             friShift = "7:00 PM to 9:00 PM",
-            baseSalary = 3500.0,
+            baseSalary = 1500.0,
             advances = 0.0,
-            bonuses = 200.0,
+            bonuses = 100.0,
             deductions = 0.0,
             sortOrder = 7
         ),
@@ -298,7 +298,7 @@ object SeedData {
             nameEn = "Shams",
             nameAr = "شمس",
             role = "STAFF",
-            phone = "01001112208",
+            phone = "0500111208",
             isCourier = false,
             regularShift = "9:00 PM to 1:00 PM",
             satShift = "9:00 PM to 1:00 PM",
@@ -308,8 +308,8 @@ object SeedData {
             wedShift = "9:00 PM to 1:00 PM",
             thuShift = "9:00 PM to 1:00 PM",
             friShift = "9:00 PM to 1:00 PM",
-            baseSalary = 6800.0,
-            advances = 250.0,
+            baseSalary = 2900.0,
+            advances = 100.0,
             bonuses = 0.0,
             deductions = 0.0,
             sortOrder = 8
@@ -319,7 +319,7 @@ object SeedData {
             nameEn = "Mounir",
             nameAr = "منير",
             role = "STAFF",
-            phone = "01001112209",
+            phone = "0500111209",
             isCourier = false,
             regularShift = "10:00 PM to 10:00 AM",
             satShift = "OFF",
@@ -329,9 +329,9 @@ object SeedData {
             wedShift = "10:00 PM to 10:00 AM",
             thuShift = "10:00 PM to 10:00 AM",
             friShift = "10:00 PM to 10:00 AM",
-            baseSalary = 6800.0,
+            baseSalary = 2900.0,
             advances = 0.0,
-            bonuses = 300.0,
+            bonuses = 150.0,
             deductions = 0.0,
             sortOrder = 9
         ),
@@ -341,7 +341,7 @@ object SeedData {
             nameEn = "Ayman",
             nameAr = "أيمن",
             role = "COURIER",
-            phone = "01001112210",
+            phone = "0500111210",
             isCourier = true,
             regularShift = "7:00 PM to 7:00 AM",
             satShift = "7:00 PM to 7:00 AM",
@@ -352,9 +352,9 @@ object SeedData {
             thuShift = "OFF",
             friShift = "4:00 PM to 3:00 AM",
             friModified = true,
-            baseSalary = 7000.0,
-            advances = 600.0,
-            bonuses = 350.0,
+            baseSalary = 3000.0,
+            advances = 250.0,
+            bonuses = 150.0,
             deductions = 0.0,
             sortOrder = 10
         )
@@ -364,14 +364,14 @@ object SeedData {
         ExpenseEntity(
             category = "ELECTRICITY",
             title = "Refrigeration & Store Electricity",
-            amount = 1450.0,
+            amount = 650.0,
             notes = "Monthly meter installment",
             createdAt = now - 2 * 3600_000L
         ),
         ExpenseEntity(
             category = "PACKAGING",
             title = "Shopping Bags & Stretch Film",
-            amount = 420.0,
+            amount = 180.0,
             notes = "POS and dairy counter",
             createdAt = now - 8 * 3600_000L
         )
@@ -511,13 +511,13 @@ object SeedData {
             orderType = "DELIVERY",
             paymentMethod = "CASH",
             subtotal = delSubtotal,
-            deliveryFee = 25.0,
-            grandTotal = delSubtotal + 25.0,
+            deliveryFee = 10.0,
+            grandTotal = delSubtotal + 10.0,
             totalCost = delItems.sumOf { it.unitCost * it.quantity },
             customerId = customer?.id,
             customerName = customer?.name ?: "Mahmoud Hassan",
-            customerPhone = customer?.phone ?: "01012345678",
-            deliveryAddress = customer?.address ?: "14 Abbas El-Akkad St, Apt 4",
+            customerPhone = customer?.phone ?: "0501234567",
+            deliveryAddress = customer?.address ?: "Al Rigga St, Bldg 14, Apt 4",
             courierId = tambeer?.id,
             courierName = tambeer?.nameEn ?: "Tambeer",
             deliveryStatus = "DELIVERED_COLLECTED",
@@ -529,13 +529,13 @@ object SeedData {
             invoiceNumber = "INV-1003",
             orderType = "DELIVERY",
             paymentMethod = "CASH",
-            subtotal = 88.0,
-            deliveryFee = 25.0,
-            grandTotal = 113.0,
-            totalCost = 72.0,
+            subtotal = 18.0,
+            deliveryFee = 10.0,
+            grandTotal = 28.0,
+            totalCost = 14.0,
             customerName = "Nadia Mansour",
-            customerPhone = "01198765432",
-            deliveryAddress = "28 Makram Ebeid St, Floor 2",
+            customerPhone = "0529876543",
+            deliveryAddress = "Al Nahda 2, Tower 28, Floor 2",
             courierId = tambeer?.id,
             courierName = tambeer?.nameEn ?: "Tambeer",
             deliveryStatus = "OUT_FOR_DELIVERY",
@@ -553,7 +553,7 @@ object SeedData {
                 quantity = 0.5,
                 unitPrice = cheese.sellingPrice,
                 unitCost = cheese.purchasePrice,
-                lineTotal = 87.5
+                lineTotal = 18.0
             )
         )
 

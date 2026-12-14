@@ -14,11 +14,11 @@ data class StoreSettingsEntity(
     val branchNameAr: String = "الفرع الرئيسي",
     val taglineEn: String = "Fresh Quality & Everyday Value",
     val taglineAr: String = "جودة طازجة وأسعار يومية مميزة",
-    val currencyEn: String = "EGP",
-    val currencyAr: String = "ج.م",
+    val currencyEn: String = "AED",
+    val currencyAr: String = "د.إ",
     val languageCode: String = "en",
     val isDarkTheme: Boolean = false,
-    val defaultDeliveryFee: Double = 25.0,
+    val defaultDeliveryFee: Double = 10.0,
     val receiptFooterEn: String = "Thank you for shopping with us!",
     val receiptFooterAr: String = "شكراً لتسوقكم معنا!"
 )

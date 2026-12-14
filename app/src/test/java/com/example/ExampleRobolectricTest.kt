@@ -39,10 +39,13 @@ class ExampleRobolectricTest {
             val repo = ErpRepository(db)
             repo.ensureSeededIfEmpty()
 
+            val settings = repo.settings.first()
             val depts = repo.departments.first()
             val products = repo.products.first()
             val employees = repo.employees.first()
 
+            assertEquals("AED", settings.currencyEn)
+            assertEquals("د.إ", settings.currencyAr)
             assertEquals(7, depts.size)
             assertTrue(products.size >= 25)
             assertEquals(10, employees.size)
