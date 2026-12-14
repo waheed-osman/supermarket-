@@ -1,0 +1,6 @@
+{
+  "name": "MarketERP",
+  "description": "Offline-first bilingual Arabic/English Supermarket & Store Management ERP with POS, Barcode Scanner, Inventory, Delivery, Finance, and Staff Shifts & Payroll.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
