@@ -14,15 +14,22 @@ import com.example.data.local.entity.CustomerEntity
 import com.example.data.local.entity.DepartmentEntity
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.ExpenseEntity
+import com.example.data.local.entity.PresetShiftEntity
 import com.example.data.local.entity.ProductEntity
 import com.example.data.local.entity.SaleOrderEntity
 import com.example.data.local.entity.SaleOrderItemEntity
 import com.example.data.local.entity.SaleReturnEntity
 import com.example.data.local.entity.SpoilageLogEntity
 import com.example.data.local.entity.StoreSettingsEntity
+import com.example.data.local.entity.SyncLogEntity
+import com.example.data.sync.ConnectivityMonitor
+import com.example.data.sync.WebSyncClient
+import com.example.data.sync.WebSyncResponse
+import com.example.i18n.AppStrings
 import com.example.i18n.FormatUtils
 import com.example.i18n.ShiftFormatter
 import com.example.i18n.WeekDay
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +37,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -81,8 +90,8 @@ data class CourierCustodySummary(
 )
 
 data class PosState(
-    val orderType: String = "POS", // "POS" or "DELIVERY"
-    val paymentMethod: String = "CASH", // "CASH", "CREDIT", "WALLET"
+    val orderType: String = "POS",
+    val paymentMethod: String = "CASH",
     val cart: List<CartItemUi> = emptyList(),
     val discountAmount: Double = 0.0,
     val customDeliveryFee: Double? = null,
@@ -94,9 +103,12 @@ data class PosState(
     val notes: String = ""
 )
 
+@OptIn(FlowPreview::class)
 class ErpViewModel(application: Application) : AndroidViewModel(application) {
     private val db = MarketErpDatabase.getInstance(application)
     private val repository = ErpRepository(db)
+    private val webSyncClient = WebSyncClient()
+    private val connectivityMonitor = ConnectivityMonitor(application)
 
     private val _currentTab = MutableStateFlow(AppTab.DASHBOARD)
     val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
@@ -107,8 +119,13 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
     private val _latestReceipt = MutableStateFlow<SaleOrderWithItems?>(null)
     val latestReceipt: StateFlow<SaleOrderWithItems?> = _latestReceipt.asStateFlow()
 
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents = _snackbarEvents.asSharedFlow()
+
+    val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline
 
     val settings: StateFlow<StoreSettingsEntity> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SeedData.defaultSettings())
@@ -139,6 +156,15 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
 
     val employees: StateFlow<List<EmployeeEntity>> = repository.employees
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val presetShifts: StateFlow<List<PresetShiftEntity>> = repository.presetShifts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SeedData.defaultPresetShifts())
+
+    val syncLogs: StateFlow<List<SyncLogEntity>> = repository.syncLogs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pendingSyncCount: StateFlow<Int> = repository.pendingSyncCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val dashboardKpis: StateFlow<DashboardKpis> = combine(
         products,
@@ -229,6 +255,25 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureSeededIfEmpty()
         }
+
+        // Auto-sync when device is online, auto-sync is enabled, URL is configured, and pending changes exist
+        viewModelScope.launch {
+            combine(isOnline, pendingSyncCount, settings) { online, pending, cfg ->
+                Triple(online, pending, cfg)
+            }
+                .debounce(1800L)
+                .distinctUntilChanged()
+                .collect { (online, pending, cfg) ->
+                    if (online && pending > 0 && cfg.autoSyncEnabled && cfg.webSyncUrl.isNotBlank() && !_isSyncing.value) {
+                        performWebSync(isAuto = true, strings = null)
+                    }
+                }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        connectivityMonitor.stop()
     }
 
     fun selectTab(tab: AppTab) {
@@ -245,6 +290,109 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSettings(updated: StoreSettingsEntity) {
         viewModelScope.launch { repository.saveSettings(updated) }
+    }
+
+    fun updateStoreSyncConfig(
+        webSyncUrl: String,
+        webSyncToken: String,
+        storeSyncId: String,
+        autoSyncEnabled: Boolean,
+        savedMsg: String
+    ) {
+        viewModelScope.launch {
+            repository.updateStoreSyncConfig(webSyncUrl, webSyncToken, storeSyncId, autoSyncEnabled)
+            _snackbarEvents.emit(savedMsg)
+        }
+    }
+
+    fun syncNow(strings: AppStrings) {
+        viewModelScope.launch {
+            performWebSync(isAuto = false, strings = strings)
+        }
+    }
+
+    private suspend fun performWebSync(isAuto: Boolean, strings: AppStrings?) {
+        if (_isSyncing.value) return
+        val cfg = settings.value
+        val direction = if (isAuto) "AUTO_SYNC" else "MANUAL_SYNC"
+        if (cfg.webSyncUrl.isBlank()) {
+            if (!isAuto && strings != null) {
+                _snackbarEvents.emit(strings.syncUrlMissingMsg)
+            }
+            return
+        }
+        if (!isOnline.value) {
+            repository.recordSyncStatusOnly("OFFLINE_QUEUED", "Offline")
+            repository.addSyncLog(
+                direction = direction,
+                status = "OFFLINE_QUEUED",
+                recordsPushed = 0,
+                recordsPulled = 0,
+                message = "Device offline"
+            )
+            if (!isAuto && strings != null) {
+                _snackbarEvents.emit(strings.syncOfflineQueuedMsg)
+            }
+            return
+        }
+
+        _isSyncing.value = true
+        try {
+            val pendingBefore = repository.countAllPendingChangesOnce()
+            val payload = repository.exportFullBackupJson()
+            when (val res = webSyncClient.pushAndPull(cfg.webSyncUrl, cfg.webSyncToken, payload)) {
+                is WebSyncResponse.SuccessWithPayload -> {
+                    val merged = repository.mergeSyncPayload(res.payloadJson, markLocalSynced = true)
+                    val status = if (merged.conflictsResolved > 0) "CONFLICT_RESOLVED" else "SUCCESS"
+                    repository.addSyncLog(
+                        direction = direction,
+                        status = status,
+                        recordsPushed = pendingBefore,
+                        recordsPulled = merged.recordsPulled,
+                        conflictsResolved = merged.conflictsResolved,
+                        message = "HTTP ${res.httpCode} (${merged.summary})"
+                    )
+                    if (!isAuto && strings != null) {
+                        _snackbarEvents.emit("${strings.syncSuccessMsg} (${merged.summary})")
+                    }
+                }
+                is WebSyncResponse.SuccessAck -> {
+                    val summary = "↑$pendingBefore ↓0 ⚡0"
+                    repository.markAllLocalPendingAsSynced("SUCCESS", 0, summary)
+                    repository.addSyncLog(
+                        direction = direction,
+                        status = "SUCCESS",
+                        recordsPushed = pendingBefore,
+                        recordsPulled = 0,
+                        conflictsResolved = 0,
+                        message = "HTTP ${res.httpCode} ($summary)"
+                    )
+                    if (!isAuto && strings != null) {
+                        _snackbarEvents.emit("${strings.syncSuccessMsg} ($summary)")
+                    }
+                }
+                is WebSyncResponse.Error -> {
+                    repository.recordSyncStatusOnly("ERROR", res.message)
+                    repository.addSyncLog(
+                        direction = direction,
+                        status = "ERROR",
+                        message = res.message
+                    )
+                    if (!isAuto) {
+                        _snackbarEvents.emit(res.message)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            val msg = e.message ?: "Sync failed"
+            repository.recordSyncStatusOnly("ERROR", msg)
+            repository.addSyncLog(direction = direction, status = "ERROR", message = msg)
+            if (!isAuto) {
+                _snackbarEvents.emit(msg)
+            }
+        } finally {
+            _isSyncing.value = false
+        }
     }
 
     // POS Actions
@@ -454,7 +602,7 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.deleteExpense(expense) }
     }
 
-    // Staff & Payroll
+    // Staff, Preset Shifts & Payroll
     fun saveEmployee(employee: EmployeeEntity) {
         viewModelScope.launch { repository.saveEmployee(employee) }
     }
@@ -468,6 +616,31 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.saveEmployee(updated) }
     }
 
+    fun resetEmployeeWeekToRegular(emp: EmployeeEntity) {
+        viewModelScope.launch { repository.resetEmployeeWeekToRegular(emp) }
+    }
+
+    fun applyShiftToEmployeeDays(
+        emp: EmployeeEntity,
+        days: Set<WeekDay>,
+        shift: String,
+        markModified: Boolean
+    ) {
+        viewModelScope.launch { repository.applyShiftToEmployeeDays(emp, days, shift, markModified) }
+    }
+
+    fun swapEmployeeDays(emp: EmployeeEntity, dayA: WeekDay, dayB: WeekDay) {
+        viewModelScope.launch { repository.swapEmployeeDays(emp, dayA, dayB) }
+    }
+
+    fun savePresetShift(preset: PresetShiftEntity) {
+        viewModelScope.launch { repository.savePresetShift(preset) }
+    }
+
+    fun deletePresetShift(preset: PresetShiftEntity) {
+        viewModelScope.launch { repository.deletePresetShift(preset) }
+    }
+
     fun payEmployeeSalary(emp: EmployeeEntity, title: String, notes: String, successMsg: String) {
         viewModelScope.launch {
             repository.payEmployeeSalary(emp, title, notes)
@@ -475,8 +648,16 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Backup & Export
-    suspend fun exportJsonBackup(): String = repository.exportFullBackupJson()
+    // Backup, Merge & Export
+    suspend fun exportJsonBackup(): String {
+        val json = repository.exportFullBackupJson()
+        repository.addSyncLog(
+            direction = "JSON_EXPORT",
+            status = "SUCCESS",
+            message = "Unified v2 JSON exported"
+        )
+        return json
+    }
 
     suspend fun exportCsvReport(): String = repository.exportInventoryAndSalesCsv()
 
@@ -484,7 +665,30 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 repository.importFullBackupJson(jsonText)
+                repository.addSyncLog(
+                    direction = "JSON_IMPORT",
+                    status = "SUCCESS",
+                    message = "Full JSON replace restore"
+                )
                 _snackbarEvents.emit(successMsg)
+            } catch (_: Exception) {
+                _snackbarEvents.emit(errorMsg)
+            }
+        }
+    }
+
+    fun mergeFromJson(jsonText: String, successMsg: String, errorMsg: String) {
+        viewModelScope.launch {
+            try {
+                val res = repository.mergeSyncPayload(jsonText, markLocalSynced = false)
+                repository.addSyncLog(
+                    direction = "JSON_MERGE",
+                    status = if (res.conflictsResolved > 0) "CONFLICT_RESOLVED" else "SUCCESS",
+                    recordsPulled = res.recordsPulled,
+                    conflictsResolved = res.conflictsResolved,
+                    message = res.summary
+                )
+                _snackbarEvents.emit("$successMsg (${res.summary})")
             } catch (_: Exception) {
                 _snackbarEvents.emit(errorMsg)
             }

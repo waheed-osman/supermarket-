@@ -7,6 +7,7 @@ import com.example.data.local.entity.CustomerEntity
 import com.example.data.local.entity.DepartmentEntity
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.ExpenseEntity
+import com.example.data.local.entity.PresetShiftEntity
 import com.example.data.local.entity.ProductEntity
 import com.example.data.local.entity.PurchaseInvoiceEntity
 import com.example.data.local.entity.PurchaseItemEntity
@@ -15,10 +16,16 @@ import com.example.data.local.entity.SaleOrderItemEntity
 import com.example.data.local.entity.SaleReturnEntity
 import com.example.data.local.entity.SpoilageLogEntity
 import com.example.data.local.entity.StoreSettingsEntity
+import com.example.data.local.entity.SyncLogEntity
+import com.example.data.local.entity.SyncStatus
+import com.example.i18n.ShiftFormatter
+import com.example.i18n.WeekDay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 data class CartLineDraft(
     val product: ProductEntity,
@@ -32,6 +39,13 @@ data class PurchaseLineDraft(
     val unitCost: Double
 )
 
+data class SyncMergeResult(
+    val recordsPushed: Int,
+    val recordsPulled: Int,
+    val conflictsResolved: Int,
+    val summary: String
+)
+
 class ErpRepository(private val db: MarketErpDatabase) {
     private val settingsDao = db.storeSettingsDao()
     private val departmentDao = db.departmentDao()
@@ -42,6 +56,8 @@ class ErpRepository(private val db: MarketErpDatabase) {
     private val spoilageDao = db.spoilageDao()
     private val expenseDao = db.expenseDao()
     private val employeeDao = db.employeeDao()
+    private val presetShiftDao = db.presetShiftDao()
+    private val syncLogDao = db.syncLogDao()
 
     val settings: Flow<StoreSettingsEntity> = settingsDao.observeSettings().map {
         it ?: SeedData.defaultSettings()
@@ -55,42 +71,63 @@ class ErpRepository(private val db: MarketErpDatabase) {
     val spoilageLogs: Flow<List<SpoilageLogEntity>> = spoilageDao.observeAll()
     val expenses: Flow<List<ExpenseEntity>> = expenseDao.observeAll()
     val employees: Flow<List<EmployeeEntity>> = employeeDao.observeAll()
+    val presetShifts: Flow<List<PresetShiftEntity>> = presetShiftDao.observeAll()
+    val syncLogs: Flow<List<SyncLogEntity>> = syncLogDao.observeRecent()
+
+    val pendingSyncCount: Flow<Int> = combine(
+        listOf(
+            settings.map { if (it.syncStatus != SyncStatus.SYNCED) 1 else 0 },
+            departments.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            products.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            customers.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            orders.map { list -> list.count { it.order.syncStatus != SyncStatus.SYNCED } },
+            returns.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            purchases.map { list -> list.count { it.invoice.syncStatus != SyncStatus.SYNCED } },
+            spoilageLogs.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            expenses.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            employees.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } },
+            presetShifts.map { list -> list.count { it.syncStatus != SyncStatus.SYNCED } }
+        )
+    ) { counts -> counts.sum() }
 
     suspend fun ensureSeededIfEmpty() {
         db.withTransaction {
             if (settingsDao.getSettingsOnce() == null) {
-                settingsDao.upsert(SeedData.defaultSettings())
+                settingsDao.upsert(SeedData.defaultSettings().copy(syncStatus = SyncStatus.SYNCED))
+            }
+            if (presetShiftDao.getAllOnce().isEmpty()) {
+                presetShiftDao.insertAll(SeedData.defaultPresetShifts().map { it.copy(syncStatus = SyncStatus.SYNCED) })
             }
             if (departmentDao.getAllOnce().isEmpty()) {
-                val depts = SeedData.defaultDepartments()
+                val depts = SeedData.defaultDepartments().map { it.copy(syncStatus = SyncStatus.SYNCED) }
                 val insertedIds = departmentDao.insertAll(depts)
                 val idMap = depts.mapIndexed { idx, dept -> dept.code to insertedIds[idx] }.toMap()
-                val seedProducts = SeedData.defaultProducts(idMap)
+                val seedProducts = SeedData.defaultProducts(idMap).map { it.copy(syncStatus = SyncStatus.SYNCED) }
                 productDao.insertAll(seedProducts)
             }
             if (employeeDao.getAllOnce().isEmpty()) {
-                employeeDao.insertAll(SeedData.defaultEmployees())
+                employeeDao.insertAll(SeedData.defaultEmployees().map { it.copy(syncStatus = SyncStatus.SYNCED) })
             }
             if (customerDao.getAllOnce().isEmpty()) {
-                customerDao.insertAll(SeedData.defaultCustomers())
+                customerDao.insertAll(SeedData.defaultCustomers().map { it.copy(syncStatus = SyncStatus.SYNCED) })
             }
             if (saleDao.getAllOrdersOnce().isEmpty()) {
                 val allProducts = productDao.getAllOnce()
                 val allEmployees = employeeDao.getAllOnce()
                 val allCustomers = customerDao.getAllOnce()
                 SeedData.sampleOrders(allProducts, allEmployees, allCustomers).forEach { (order, items) ->
-                    val id = saleDao.insertOrder(order)
+                    val id = saleDao.insertOrder(order.copy(syncStatus = SyncStatus.SYNCED))
                     saleDao.insertItems(items.map { it.copy(orderId = id) })
                 }
                 if (expenseDao.getAllOnce().isEmpty()) {
-                    expenseDao.insertAll(SeedData.sampleExpenses())
+                    expenseDao.insertAll(SeedData.sampleExpenses().map { it.copy(syncStatus = SyncStatus.SYNCED) })
                 }
                 if (spoilageDao.getAllOnce().isEmpty()) {
-                    spoilageDao.insertAll(SeedData.sampleSpoilage(allProducts))
+                    spoilageDao.insertAll(SeedData.sampleSpoilage(allProducts).map { it.copy(syncStatus = SyncStatus.SYNCED) })
                 }
                 if (purchaseDao.getAllInvoicesOnce().isEmpty()) {
                     SeedData.samplePurchase(allProducts)?.let { (inv, items) ->
-                        val pId = purchaseDao.insertInvoice(inv)
+                        val pId = purchaseDao.insertInvoice(inv.copy(syncStatus = SyncStatus.SYNCED))
                         purchaseDao.insertItems(items.map { it.copy(purchaseId = pId) })
                     }
                 }
@@ -99,22 +136,62 @@ class ErpRepository(private val db: MarketErpDatabase) {
     }
 
     suspend fun saveSettings(settings: StoreSettingsEntity) {
-        settingsDao.upsert(settings)
+        settingsDao.upsert(
+            settings.copy(
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.PENDING
+            )
+        )
+    }
+
+    suspend fun updateStoreSyncConfig(
+        webSyncUrl: String,
+        webSyncToken: String,
+        storeSyncId: String,
+        autoSyncEnabled: Boolean
+    ) {
+        val current = settingsDao.getSettingsOnce() ?: SeedData.defaultSettings()
+        settingsDao.upsert(
+            current.copy(
+                webSyncUrl = webSyncUrl.trim(),
+                webSyncToken = webSyncToken.trim(),
+                storeSyncId = storeSyncId.trim().ifBlank { "store-main-01" },
+                autoSyncEnabled = autoSyncEnabled,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.PENDING
+            )
+        )
     }
 
     suspend fun toggleLanguage() {
         val current = settingsDao.getSettingsOnce() ?: SeedData.defaultSettings()
         val nextLang = if (current.languageCode == "ar") "en" else "ar"
-        settingsDao.upsert(current.copy(languageCode = nextLang))
+        settingsDao.upsert(
+            current.copy(
+                languageCode = nextLang,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.PENDING
+            )
+        )
     }
 
     suspend fun toggleDarkTheme() {
         val current = settingsDao.getSettingsOnce() ?: SeedData.defaultSettings()
-        settingsDao.upsert(current.copy(isDarkTheme = !current.isDarkTheme))
+        settingsDao.upsert(
+            current.copy(
+                isDarkTheme = !current.isDarkTheme,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.PENDING
+            )
+        )
     }
 
     suspend fun saveDepartment(department: DepartmentEntity) {
-        if (department.id == 0L) departmentDao.insert(department) else departmentDao.update(department)
+        val stamped = department.copy(
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        )
+        if (stamped.id == 0L) departmentDao.insert(stamped) else departmentDao.update(stamped)
     }
 
     suspend fun deleteDepartment(department: DepartmentEntity) {
@@ -122,7 +199,11 @@ class ErpRepository(private val db: MarketErpDatabase) {
     }
 
     suspend fun saveProduct(product: ProductEntity) {
-        if (product.id == 0L) productDao.insert(product) else productDao.update(product)
+        val stamped = product.copy(
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        )
+        if (stamped.id == 0L) productDao.insert(stamped) else productDao.update(stamped)
     }
 
     suspend fun deleteProduct(product: ProductEntity) {
@@ -130,15 +211,19 @@ class ErpRepository(private val db: MarketErpDatabase) {
     }
 
     suspend fun saveCustomer(customer: CustomerEntity): Long {
-        return if (customer.id == 0L) customerDao.insert(customer) else {
-            customerDao.update(customer)
-            customer.id
+        val stamped = customer.copy(
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        )
+        return if (stamped.id == 0L) customerDao.insert(stamped) else {
+            customerDao.update(stamped)
+            stamped.id
         }
     }
 
     suspend fun settleCustomerCredit(customerId: Long, paymentAmount: Double) {
         if (paymentAmount <= 0.0) return
-        customerDao.adjustCreditBalance(customerId, -paymentAmount)
+        customerDao.adjustCreditBalance(customerId, -paymentAmount, System.currentTimeMillis())
     }
 
     suspend fun completeSaleOrder(
@@ -172,13 +257,15 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         phone = customerPhone.trim(),
                         address = deliveryAddress.trim(),
                         creditBalance = 0.0,
-                        createdAt = now
+                        createdAt = now,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING
                     )
                 )
             }
 
             if (paymentMethod == "CREDIT" && resolvedCustomerId != null) {
-                customerDao.adjustCreditBalance(resolvedCustomerId, grandTotal)
+                customerDao.adjustCreditBalance(resolvedCustomerId, grandTotal, now)
             }
 
             val status = if (orderType == "DELIVERY") "PREPARING" else "COMPLETED"
@@ -199,7 +286,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                 courierName = courierName.trim(),
                 deliveryStatus = status,
                 notes = notes.trim(),
-                createdAt = now
+                createdAt = now,
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING
             )
 
             val orderId = saleDao.insertOrder(orderEntity)
@@ -243,11 +332,11 @@ class ErpRepository(private val db: MarketErpDatabase) {
             val restoredCost = actualQty * item.unitCost
 
             saleDao.addReturnedQtyToItem(item.id, actualQty)
-            saleDao.addReturnedAmountToOrder(order.id, refundAmount)
+            saleDao.addReturnedAmountToOrder(order.id, refundAmount, now)
             productDao.adjustStock(item.productId, actualQty, now)
 
             if (order.paymentMethod == "CREDIT" && order.customerId != null) {
-                customerDao.adjustCreditBalance(order.customerId, -refundAmount)
+                customerDao.adjustCreditBalance(order.customerId, -refundAmount, now)
             }
 
             saleDao.insertReturn(
@@ -261,7 +350,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     refundAmount = refundAmount,
                     restoredCost = restoredCost,
                     reason = reason.trim(),
-                    createdAt = now
+                    createdAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING
                 )
             )
         }
@@ -269,28 +360,28 @@ class ErpRepository(private val db: MarketErpDatabase) {
 
     suspend fun updateDeliveryStatus(orderId: Long, newStatus: String) {
         db.withTransaction {
+            val now = System.currentTimeMillis()
             val existing = saleDao.getOrderWithItems(orderId) ?: return@withTransaction
             val oldStatus = existing.order.deliveryStatus
             if (oldStatus == newStatus) return@withTransaction
 
-            // If cancelling a non-cancelled delivery order, restore stock
             if (newStatus == "CANCELLED" && oldStatus != "CANCELLED") {
                 existing.items.forEach { item ->
                     val remainingQty = (item.quantity - item.returnedQuantity).coerceAtLeast(0.0)
                     if (remainingQty > 0) {
-                        productDao.adjustStock(item.productId, remainingQty)
+                        productDao.adjustStock(item.productId, remainingQty, now)
                     }
                 }
                 if (existing.order.paymentMethod == "CREDIT" && existing.order.customerId != null) {
-                    customerDao.adjustCreditBalance(existing.order.customerId, -existing.order.grandTotal)
+                    customerDao.adjustCreditBalance(existing.order.customerId, -existing.order.grandTotal, now)
                 }
             }
-            saleDao.updateDeliveryStatus(orderId, newStatus)
+            saleDao.updateDeliveryStatus(orderId, newStatus, now)
         }
     }
 
     suspend fun settleCourierCustody(courierId: Long) {
-        saleDao.settleCourierOrders(courierId)
+        saleDao.settleCourierOrders(courierId, System.currentTimeMillis())
     }
 
     suspend fun recordPurchaseInvoice(
@@ -310,7 +401,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     supplierName = supplierName.trim(),
                     totalAmount = totalAmount,
                     notes = notes.trim(),
-                    createdAt = now
+                    createdAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING
                 )
             )
             val items = lines.map { line ->
@@ -353,7 +446,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     unitCost = product.purchasePrice,
                     lossValue = quantity * product.purchasePrice,
                     reason = reason.trim(),
-                    createdAt = now
+                    createdAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING
                 )
             )
         }
@@ -361,13 +456,16 @@ class ErpRepository(private val db: MarketErpDatabase) {
 
     suspend fun addExpense(category: String, title: String, amount: Double, notes: String) {
         if (amount <= 0.0) return
+        val now = System.currentTimeMillis()
         expenseDao.insert(
             ExpenseEntity(
                 category = category,
                 title = title.trim(),
                 amount = amount,
                 notes = notes.trim(),
-                createdAt = System.currentTimeMillis()
+                createdAt = now,
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING
             )
         )
     }
@@ -377,11 +475,75 @@ class ErpRepository(private val db: MarketErpDatabase) {
     }
 
     suspend fun saveEmployee(employee: EmployeeEntity) {
-        if (employee.id == 0L) employeeDao.insert(employee) else employeeDao.update(employee)
+        val stamped = employee.copy(
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        )
+        if (stamped.id == 0L) employeeDao.insert(stamped) else employeeDao.update(stamped)
     }
 
     suspend fun deleteEmployee(employee: EmployeeEntity) {
         employeeDao.delete(employee)
+    }
+
+    suspend fun resetEmployeeWeekToRegular(emp: EmployeeEntity) {
+        val reg = emp.regularShift
+        saveEmployee(
+            emp.copy(
+                satShift = reg,
+                sunShift = reg,
+                monShift = reg,
+                tueShift = reg,
+                wedShift = reg,
+                thuShift = reg,
+                friShift = reg,
+                satModified = false,
+                sunModified = false,
+                monModified = false,
+                tueModified = false,
+                wedModified = false,
+                thuModified = false,
+                friModified = false
+            )
+        )
+    }
+
+    suspend fun applyShiftToEmployeeDays(
+        emp: EmployeeEntity,
+        days: Set<WeekDay>,
+        shift: String,
+        markModified: Boolean
+    ) {
+        var updated = emp
+        days.forEach { day ->
+            updated = ShiftFormatter.withUpdatedDay(updated, day, shift, markModified)
+        }
+        saveEmployee(updated)
+    }
+
+    suspend fun swapEmployeeDays(emp: EmployeeEntity, dayA: WeekDay, dayB: WeekDay) {
+        if (dayA == dayB) return
+        val shiftA = ShiftFormatter.getDayShift(emp, dayA)
+        val modA = ShiftFormatter.isDayModified(emp, dayA)
+        val shiftB = ShiftFormatter.getDayShift(emp, dayB)
+        val modB = ShiftFormatter.isDayModified(emp, dayB)
+        val afterA = ShiftFormatter.withUpdatedDay(emp, dayA, shiftB, modB)
+        val afterB = ShiftFormatter.withUpdatedDay(afterA, dayB, shiftA, modA)
+        saveEmployee(afterB)
+    }
+
+    suspend fun savePresetShift(preset: PresetShiftEntity) {
+        val stamped = preset.copy(
+            canonicalShift = preset.canonicalShift.trim(),
+            labelAr = preset.labelAr.trim(),
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        )
+        if (stamped.id == 0L) presetShiftDao.insert(stamped) else presetShiftDao.update(stamped)
+    }
+
+    suspend fun deletePresetShift(preset: PresetShiftEntity) {
+        presetShiftDao.delete(preset)
     }
 
     suspend fun payEmployeeSalary(employee: EmployeeEntity, expenseTitle: String, expenseNotes: String) {
@@ -395,7 +557,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         title = expenseTitle,
                         amount = netSalary,
                         notes = expenseNotes,
-                        createdAt = now
+                        createdAt = now,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING
                     )
                 )
             }
@@ -404,10 +568,88 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     advances = 0.0,
                     bonuses = 0.0,
                     deductions = 0.0,
-                    lastPaidAt = now
+                    lastPaidAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING
                 )
             )
         }
+    }
+
+    suspend fun countAllPendingChangesOnce(): Int {
+        var count = 0
+        if ((settingsDao.getSettingsOnce()?.syncStatus ?: SyncStatus.SYNCED) != SyncStatus.SYNCED) count++
+        count += departmentDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += productDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += customerDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += saleDao.getAllOrdersOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += saleDao.getAllReturnsOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += purchaseDao.getAllInvoicesOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += spoilageDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += expenseDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += employeeDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        count += presetShiftDao.getAllOnce().count { it.syncStatus != SyncStatus.SYNCED }
+        return count
+    }
+
+    suspend fun markAllLocalPendingAsSynced(statusLabel: String, conflicts: Int, summary: String) {
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+            departmentDao.markAllSynced()
+            productDao.markAllSynced()
+            customerDao.markAllSynced()
+            saleDao.markAllOrdersSynced()
+            saleDao.markAllReturnsSynced()
+            purchaseDao.markAllSynced()
+            spoilageDao.markAllSynced()
+            expenseDao.markAllSynced()
+            employeeDao.markAllSynced()
+            presetShiftDao.markAllSynced()
+            val cur = settingsDao.getSettingsOnce() ?: SeedData.defaultSettings()
+            settingsDao.upsert(
+                cur.copy(
+                    lastSyncAt = now,
+                    lastSyncStatus = statusLabel,
+                    lastSyncConflictCount = conflicts,
+                    lastSyncSummary = summary,
+                    syncStatus = SyncStatus.SYNCED
+                )
+            )
+        }
+    }
+
+    suspend fun recordSyncStatusOnly(statusLabel: String, summary: String, conflicts: Int = 0) {
+        val now = System.currentTimeMillis()
+        val cur = settingsDao.getSettingsOnce() ?: SeedData.defaultSettings()
+        settingsDao.upsert(
+            cur.copy(
+                lastSyncAt = if (statusLabel == "SUCCESS" || statusLabel == "CONFLICT_RESOLVED") now else cur.lastSyncAt,
+                lastSyncStatus = statusLabel,
+                lastSyncConflictCount = conflicts,
+                lastSyncSummary = summary
+            )
+        )
+    }
+
+    suspend fun addSyncLog(
+        direction: String,
+        status: String,
+        recordsPushed: Int = 0,
+        recordsPulled: Int = 0,
+        conflictsResolved: Int = 0,
+        message: String = ""
+    ) {
+        syncLogDao.insert(
+            SyncLogEntity(
+                direction = direction,
+                status = status,
+                recordsPushed = recordsPushed,
+                recordsPulled = recordsPulled,
+                conflictsResolved = conflictsResolved,
+                message = message,
+                createdAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun exportFullBackupJson(): String {
@@ -423,10 +665,15 @@ class ErpRepository(private val db: MarketErpDatabase) {
         val spoilage = spoilageDao.getAllOnce()
         val expenses = expenseDao.getAllOnce()
         val employees = employeeDao.getAllOnce()
+        val presets = presetShiftDao.getAllOnce()
+        val now = System.currentTimeMillis()
 
         val root = JSONObject()
-        root.put("version", 1)
-        root.put("exportedAt", System.currentTimeMillis())
+        root.put("schemaVersion", 2)
+        root.put("version", 2)
+        root.put("exportedAt", now)
+        root.put("syncTimestamp", now)
+        root.put("storeSyncId", settings.storeSyncId)
 
         root.put("settings", JSONObject().apply {
             put("storeNameEn", settings.storeNameEn)
@@ -442,18 +689,25 @@ class ErpRepository(private val db: MarketErpDatabase) {
             put("defaultDeliveryFee", settings.defaultDeliveryFee)
             put("receiptFooterEn", settings.receiptFooterEn)
             put("receiptFooterAr", settings.receiptFooterAr)
+            put("storeSyncId", settings.storeSyncId)
+            put("autoSyncEnabled", settings.autoSyncEnabled)
+            put("updatedAt", settings.updatedAt)
+            put("syncStatus", settings.syncStatus)
         })
 
         root.put("departments", JSONArray().apply {
             depts.forEach { d ->
                 put(JSONObject().apply {
                     put("id", d.id)
+                    put("syncId", d.syncId)
                     put("code", d.code)
                     put("nameEn", d.nameEn)
                     put("nameAr", d.nameAr)
                     put("iconKey", d.iconKey)
                     put("colorHex", d.colorHex)
                     put("sortOrder", d.sortOrder)
+                    put("updatedAt", d.updatedAt)
+                    put("syncStatus", d.syncStatus)
                 })
             }
         })
@@ -462,6 +716,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
             products.forEach { p ->
                 put(JSONObject().apply {
                     put("id", p.id)
+                    put("syncId", p.syncId)
                     put("departmentId", p.departmentId)
                     put("nameEn", p.nameEn)
                     put("nameAr", p.nameAr)
@@ -474,6 +729,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     put("lowStockThreshold", p.lowStockThreshold)
                     put("expiryDateMillis", p.expiryDateMillis ?: JSONObject.NULL)
                     put("updatedAt", p.updatedAt)
+                    put("syncStatus", p.syncStatus)
                 })
             }
         })
@@ -482,11 +738,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
             customers.forEach { c ->
                 put(JSONObject().apply {
                     put("id", c.id)
+                    put("syncId", c.syncId)
                     put("name", c.name)
                     put("phone", c.phone)
                     put("address", c.address)
                     put("creditBalance", c.creditBalance)
                     put("createdAt", c.createdAt)
+                    put("updatedAt", c.updatedAt)
+                    put("syncStatus", c.syncStatus)
                 })
             }
         })
@@ -495,6 +754,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
             orders.forEach { o ->
                 put(JSONObject().apply {
                     put("id", o.id)
+                    put("syncId", o.syncId)
                     put("invoiceNumber", o.invoiceNumber)
                     put("orderType", o.orderType)
                     put("paymentMethod", o.paymentMethod)
@@ -514,6 +774,8 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     put("isCourierSettled", o.isCourierSettled)
                     put("notes", o.notes)
                     put("createdAt", o.createdAt)
+                    put("updatedAt", o.updatedAt)
+                    put("syncStatus", o.syncStatus)
                 })
             }
         })
@@ -541,6 +803,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
             returns.forEach { r ->
                 put(JSONObject().apply {
                     put("id", r.id)
+                    put("syncId", r.syncId)
                     put("orderId", r.orderId)
                     put("invoiceNumber", r.invoiceNumber)
                     put("productId", r.productId)
@@ -551,6 +814,8 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     put("restoredCost", r.restoredCost)
                     put("reason", r.reason)
                     put("createdAt", r.createdAt)
+                    put("updatedAt", r.updatedAt)
+                    put("syncStatus", r.syncStatus)
                 })
             }
         })
@@ -559,11 +824,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
             purchases.forEach { p ->
                 put(JSONObject().apply {
                     put("id", p.id)
+                    put("syncId", p.syncId)
                     put("invoiceNumber", p.invoiceNumber)
                     put("supplierName", p.supplierName)
                     put("totalAmount", p.totalAmount)
                     put("notes", p.notes)
                     put("createdAt", p.createdAt)
+                    put("updatedAt", p.updatedAt)
+                    put("syncStatus", p.syncStatus)
                 })
             }
         })
@@ -588,6 +856,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
             spoilage.forEach { s ->
                 put(JSONObject().apply {
                     put("id", s.id)
+                    put("syncId", s.syncId)
                     put("productId", s.productId)
                     put("productNameEn", s.productNameEn)
                     put("productNameAr", s.productNameAr)
@@ -598,6 +867,8 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     put("lossValue", s.lossValue)
                     put("reason", s.reason)
                     put("createdAt", s.createdAt)
+                    put("updatedAt", s.updatedAt)
+                    put("syncStatus", s.syncStatus)
                 })
             }
         })
@@ -606,11 +877,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
             expenses.forEach { e ->
                 put(JSONObject().apply {
                     put("id", e.id)
+                    put("syncId", e.syncId)
                     put("category", e.category)
                     put("title", e.title)
                     put("amount", e.amount)
                     put("notes", e.notes)
                     put("createdAt", e.createdAt)
+                    put("updatedAt", e.updatedAt)
+                    put("syncStatus", e.syncStatus)
                 })
             }
         })
@@ -619,6 +893,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
             employees.forEach { emp ->
                 put(JSONObject().apply {
                     put("id", emp.id)
+                    put("syncId", emp.syncId)
                     put("nameEn", emp.nameEn)
                     put("nameAr", emp.nameAr)
                     put("role", emp.role)
@@ -645,6 +920,23 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     put("deductions", emp.deductions)
                     put("lastPaidAt", emp.lastPaidAt ?: JSONObject.NULL)
                     put("sortOrder", emp.sortOrder)
+                    put("updatedAt", emp.updatedAt)
+                    put("syncStatus", emp.syncStatus)
+                })
+            }
+        })
+
+        root.put("presetShifts", JSONArray().apply {
+            presets.forEach { ps ->
+                put(JSONObject().apply {
+                    put("id", ps.id)
+                    put("syncId", ps.syncId)
+                    put("canonicalShift", ps.canonicalShift)
+                    put("labelAr", ps.labelAr)
+                    put("isDayOff", ps.isDayOff)
+                    put("sortOrder", ps.sortOrder)
+                    put("updatedAt", ps.updatedAt)
+                    put("syncStatus", ps.syncStatus)
                 })
             }
         })
@@ -652,9 +944,638 @@ class ErpRepository(private val db: MarketErpDatabase) {
         return root.toString(2)
     }
 
+    /**
+     * Smart Last-Write-Wins merge of a unified Web Sync / JSON payload into Room.
+     * Matches entities by syncId first, then natural keys (code, barcode, invoiceNumber, canonicalShift, etc.).
+     */
+    suspend fun mergeSyncPayload(jsonText: String, markLocalSynced: Boolean = true): SyncMergeResult {
+        val root = JSONObject(jsonText)
+        var pulled = 0
+        var conflicts = 0
+        val pushed = if (markLocalSynced) countAllPendingChangesOnce() else 0
+
+        db.withTransaction {
+            val now = System.currentTimeMillis()
+
+            // 1. Settings (LWW)
+            root.optJSONObject("settings")?.let { s ->
+                val local = settingsDao.getSettingsOnce() ?: SeedData.defaultSettings()
+                val remoteUpdated = s.optLong("updatedAt", 0L)
+                if (remoteUpdated > local.updatedAt) {
+                    if (local.syncStatus == SyncStatus.PENDING) conflicts++
+                    settingsDao.upsert(
+                        local.copy(
+                            storeNameEn = s.optString("storeNameEn", local.storeNameEn),
+                            storeNameAr = s.optString("storeNameAr", local.storeNameAr),
+                            branchNameEn = s.optString("branchNameEn", local.branchNameEn),
+                            branchNameAr = s.optString("branchNameAr", local.branchNameAr),
+                            taglineEn = s.optString("taglineEn", local.taglineEn),
+                            taglineAr = s.optString("taglineAr", local.taglineAr),
+                            currencyEn = s.optString("currencyEn", local.currencyEn),
+                            currencyAr = s.optString("currencyAr", local.currencyAr),
+                            languageCode = s.optString("languageCode", local.languageCode),
+                            isDarkTheme = s.optBoolean("isDarkTheme", local.isDarkTheme),
+                            defaultDeliveryFee = s.optDouble("defaultDeliveryFee", local.defaultDeliveryFee),
+                            receiptFooterEn = s.optString("receiptFooterEn", local.receiptFooterEn),
+                            receiptFooterAr = s.optString("receiptFooterAr", local.receiptFooterAr),
+                            storeSyncId = s.optString("storeSyncId", local.storeSyncId),
+                            autoSyncEnabled = s.optBoolean("autoSyncEnabled", local.autoSyncEnabled),
+                            updatedAt = remoteUpdated,
+                            syncStatus = SyncStatus.SYNCED
+                        )
+                    )
+                    pulled++
+                }
+            }
+
+            // 2. Preset Shifts (LWW)
+            val localPresets = presetShiftDao.getAllOnce().toMutableList()
+            root.optJSONArray("presetShifts")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rCanonical = o.getString("canonicalShift")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localPresets.firstOrNull {
+                        it.syncId == rSyncId || it.canonicalShift.equals(rCanonical, ignoreCase = true)
+                    }
+                    if (existing == null) {
+                        presetShiftDao.insert(
+                            PresetShiftEntity(
+                                syncId = rSyncId,
+                                canonicalShift = rCanonical,
+                                labelAr = o.optString("labelAr", ""),
+                                isDayOff = o.optBoolean("isDayOff", false),
+                                sortOrder = o.optInt("sortOrder", i + 1),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        pulled++
+                    } else if (rUpdated > existing.updatedAt) {
+                        if (existing.syncStatus == SyncStatus.PENDING) conflicts++
+                        presetShiftDao.update(
+                            existing.copy(
+                                syncId = rSyncId,
+                                canonicalShift = rCanonical,
+                                labelAr = o.optString("labelAr", existing.labelAr),
+                                isDayOff = o.optBoolean("isDayOff", existing.isDayOff),
+                                sortOrder = o.optInt("sortOrder", existing.sortOrder),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        pulled++
+                    } else if (existing.syncStatus == SyncStatus.PENDING && existing.updatedAt > rUpdated && rUpdated > 0L) {
+                        conflicts++
+                    }
+                }
+            }
+
+            // 3. Departments (LWW) + remote ID -> local ID map
+            val deptIdMap = mutableMapOf<Long, Long>()
+            val localDepts = departmentDao.getAllOnce().toMutableList()
+            root.optJSONArray("departments")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rId = o.optLong("id", 0L)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rCode = o.getString("code")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localDepts.firstOrNull { it.syncId == rSyncId || it.code == rCode }
+                    if (existing == null) {
+                        val newId = departmentDao.insert(
+                            DepartmentEntity(
+                                syncId = rSyncId,
+                                code = rCode,
+                                nameEn = o.getString("nameEn"),
+                                nameAr = o.getString("nameAr"),
+                                iconKey = o.optString("iconKey", "category"),
+                                colorHex = o.optLong("colorHex", 0xFF0F766EL),
+                                sortOrder = o.optInt("sortOrder", i),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        if (rId > 0L) deptIdMap[rId] = newId
+                        pulled++
+                    } else {
+                        if (rId > 0L) deptIdMap[rId] = existing.id
+                        if (rUpdated > existing.updatedAt) {
+                            if (existing.syncStatus == SyncStatus.PENDING) conflicts++
+                            departmentDao.update(
+                                existing.copy(
+                                    syncId = rSyncId,
+                                    code = rCode,
+                                    nameEn = o.getString("nameEn"),
+                                    nameAr = o.getString("nameAr"),
+                                    iconKey = o.optString("iconKey", existing.iconKey),
+                                    colorHex = o.optLong("colorHex", existing.colorHex),
+                                    sortOrder = o.optInt("sortOrder", existing.sortOrder),
+                                    updatedAt = rUpdated,
+                                    syncStatus = SyncStatus.SYNCED
+                                )
+                            )
+                            pulled++
+                        } else if (existing.syncStatus == SyncStatus.PENDING && existing.updatedAt > rUpdated && rUpdated > 0L) {
+                            conflicts++
+                        }
+                    }
+                }
+            }
+            val allLocalDepts = departmentDao.getAllOnce()
+            val fallbackDeptId = allLocalDepts.firstOrNull()?.id ?: 1L
+
+            // 4. Products (LWW) + remote ID -> local ID map
+            val prodIdMap = mutableMapOf<Long, Long>()
+            val localProducts = productDao.getAllOnce().toMutableList()
+            root.optJSONArray("products")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rId = o.optLong("id", 0L)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rBarcode = o.getString("barcode")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val mappedDeptId = deptIdMap[o.optLong("departmentId", 0L)]
+                        ?: allLocalDepts.firstOrNull { it.id == o.optLong("departmentId", 0L) }?.id
+                        ?: fallbackDeptId
+                    val existing = localProducts.firstOrNull { it.syncId == rSyncId || (rBarcode.isNotBlank() && it.barcode == rBarcode) }
+                    if (existing == null) {
+                        val newId = productDao.insert(
+                            ProductEntity(
+                                syncId = rSyncId,
+                                departmentId = mappedDeptId,
+                                nameEn = o.getString("nameEn"),
+                                nameAr = o.getString("nameAr"),
+                                barcode = rBarcode,
+                                unitType = o.optString("unitType", "PIECE"),
+                                purchasePrice = o.getDouble("purchasePrice"),
+                                sellingPrice = o.getDouble("sellingPrice"),
+                                wholesalePrice = if (o.isNull("wholesalePrice")) null else o.optDouble("wholesalePrice"),
+                                stockQty = o.getDouble("stockQty"),
+                                lowStockThreshold = o.optDouble("lowStockThreshold", 5.0),
+                                expiryDateMillis = if (o.isNull("expiryDateMillis")) null else o.optLong("expiryDateMillis"),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        if (rId > 0L) prodIdMap[rId] = newId
+                        pulled++
+                    } else {
+                        if (rId > 0L) prodIdMap[rId] = existing.id
+                        if (rUpdated > existing.updatedAt) {
+                            if (existing.syncStatus == SyncStatus.PENDING) conflicts++
+                            productDao.update(
+                                existing.copy(
+                                    syncId = rSyncId,
+                                    departmentId = mappedDeptId,
+                                    nameEn = o.getString("nameEn"),
+                                    nameAr = o.getString("nameAr"),
+                                    barcode = rBarcode,
+                                    unitType = o.optString("unitType", existing.unitType),
+                                    purchasePrice = o.getDouble("purchasePrice"),
+                                    sellingPrice = o.getDouble("sellingPrice"),
+                                    wholesalePrice = if (o.isNull("wholesalePrice")) null else o.optDouble("wholesalePrice"),
+                                    stockQty = o.getDouble("stockQty"),
+                                    lowStockThreshold = o.optDouble("lowStockThreshold", existing.lowStockThreshold),
+                                    expiryDateMillis = if (o.isNull("expiryDateMillis")) null else o.optLong("expiryDateMillis"),
+                                    updatedAt = rUpdated,
+                                    syncStatus = SyncStatus.SYNCED
+                                )
+                            )
+                            pulled++
+                        } else if (existing.syncStatus == SyncStatus.PENDING && existing.updatedAt > rUpdated && rUpdated > 0L) {
+                            conflicts++
+                        }
+                    }
+                }
+            }
+
+            // 5. Customers (LWW) + map
+            val custIdMap = mutableMapOf<Long, Long>()
+            val localCustomers = customerDao.getAllOnce().toMutableList()
+            root.optJSONArray("customers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rId = o.optLong("id", 0L)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rName = o.getString("name")
+                    val rPhone = o.optString("phone", "")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localCustomers.firstOrNull {
+                        it.syncId == rSyncId || (rPhone.isNotBlank() && it.phone == rPhone && it.name == rName)
+                    }
+                    if (existing == null) {
+                        val newId = customerDao.insert(
+                            CustomerEntity(
+                                syncId = rSyncId,
+                                name = rName,
+                                phone = rPhone,
+                                address = o.optString("address", ""),
+                                creditBalance = o.optDouble("creditBalance", 0.0),
+                                createdAt = o.optLong("createdAt", now),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        if (rId > 0L) custIdMap[rId] = newId
+                        pulled++
+                    } else {
+                        if (rId > 0L) custIdMap[rId] = existing.id
+                        if (rUpdated > existing.updatedAt) {
+                            if (existing.syncStatus == SyncStatus.PENDING) conflicts++
+                            customerDao.update(
+                                existing.copy(
+                                    syncId = rSyncId,
+                                    name = rName,
+                                    phone = rPhone,
+                                    address = o.optString("address", existing.address),
+                                    creditBalance = o.optDouble("creditBalance", existing.creditBalance),
+                                    updatedAt = rUpdated,
+                                    syncStatus = SyncStatus.SYNCED
+                                )
+                            )
+                            pulled++
+                        } else if (existing.syncStatus == SyncStatus.PENDING && existing.updatedAt > rUpdated && rUpdated > 0L) {
+                            conflicts++
+                        }
+                    }
+                }
+            }
+
+            // 6. Employees (LWW) + map
+            val empIdMap = mutableMapOf<Long, Long>()
+            val localEmployees = employeeDao.getAllOnce().toMutableList()
+            root.optJSONArray("employees")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rId = o.optLong("id", 0L)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rNameEn = o.getString("nameEn")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localEmployees.firstOrNull { it.syncId == rSyncId || it.nameEn.equals(rNameEn, ignoreCase = true) }
+                    if (existing == null) {
+                        val newId = employeeDao.insert(
+                            EmployeeEntity(
+                                syncId = rSyncId,
+                                nameEn = rNameEn,
+                                nameAr = o.getString("nameAr"),
+                                role = o.optString("role", "STAFF"),
+                                phone = o.optString("phone", ""),
+                                isCourier = o.optBoolean("isCourier", false),
+                                regularShift = o.getString("regularShift"),
+                                satShift = o.getString("satShift"),
+                                sunShift = o.getString("sunShift"),
+                                monShift = o.getString("monShift"),
+                                tueShift = o.getString("tueShift"),
+                                wedShift = o.getString("wedShift"),
+                                thuShift = o.getString("thuShift"),
+                                friShift = o.getString("friShift"),
+                                satModified = o.optBoolean("satModified", false),
+                                sunModified = o.optBoolean("sunModified", false),
+                                monModified = o.optBoolean("monModified", false),
+                                tueModified = o.optBoolean("tueModified", false),
+                                wedModified = o.optBoolean("wedModified", false),
+                                thuModified = o.optBoolean("thuModified", false),
+                                friModified = o.optBoolean("friModified", false),
+                                baseSalary = o.optDouble("baseSalary", 3000.0),
+                                advances = o.optDouble("advances", 0.0),
+                                bonuses = o.optDouble("bonuses", 0.0),
+                                deductions = o.optDouble("deductions", 0.0),
+                                lastPaidAt = if (o.isNull("lastPaidAt")) null else o.optLong("lastPaidAt"),
+                                sortOrder = o.optInt("sortOrder", i + 1),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        if (rId > 0L) empIdMap[rId] = newId
+                        pulled++
+                    } else {
+                        if (rId > 0L) empIdMap[rId] = existing.id
+                        if (rUpdated > existing.updatedAt) {
+                            if (existing.syncStatus == SyncStatus.PENDING) conflicts++
+                            employeeDao.update(
+                                existing.copy(
+                                    syncId = rSyncId,
+                                    nameEn = rNameEn,
+                                    nameAr = o.getString("nameAr"),
+                                    role = o.optString("role", existing.role),
+                                    phone = o.optString("phone", existing.phone),
+                                    isCourier = o.optBoolean("isCourier", existing.isCourier),
+                                    regularShift = o.getString("regularShift"),
+                                    satShift = o.getString("satShift"),
+                                    sunShift = o.getString("sunShift"),
+                                    monShift = o.getString("monShift"),
+                                    tueShift = o.getString("tueShift"),
+                                    wedShift = o.getString("wedShift"),
+                                    thuShift = o.getString("thuShift"),
+                                    friShift = o.getString("friShift"),
+                                    satModified = o.optBoolean("satModified", false),
+                                    sunModified = o.optBoolean("sunModified", false),
+                                    monModified = o.optBoolean("monModified", false),
+                                    tueModified = o.optBoolean("tueModified", false),
+                                    wedModified = o.optBoolean("wedModified", false),
+                                    thuModified = o.optBoolean("thuModified", false),
+                                    friModified = o.optBoolean("friModified", false),
+                                    baseSalary = o.optDouble("baseSalary", existing.baseSalary),
+                                    advances = o.optDouble("advances", existing.advances),
+                                    bonuses = o.optDouble("bonuses", existing.bonuses),
+                                    deductions = o.optDouble("deductions", existing.deductions),
+                                    lastPaidAt = if (o.isNull("lastPaidAt")) null else o.optLong("lastPaidAt"),
+                                    sortOrder = o.optInt("sortOrder", existing.sortOrder),
+                                    updatedAt = rUpdated,
+                                    syncStatus = SyncStatus.SYNCED
+                                )
+                            )
+                            pulled++
+                        } else if (existing.syncStatus == SyncStatus.PENDING && existing.updatedAt > rUpdated && rUpdated > 0L) {
+                            conflicts++
+                        }
+                    }
+                }
+            }
+
+            // 7. Sale Orders (LWW) + Items
+            val orderIdMap = mutableMapOf<Long, Long>()
+            val ordersUpdatedFromRemote = mutableSetOf<Long>()
+            val localOrders = saleDao.getAllOrdersOnce().toMutableList()
+            root.optJSONArray("orders")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rId = o.optLong("id", 0L)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rInv = o.getString("invoiceNumber")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val mappedCustId = if (o.isNull("customerId")) null else custIdMap[o.optLong("customerId")] ?: o.optLong("customerId")
+                    val mappedCourierId = if (o.isNull("courierId")) null else empIdMap[o.optLong("courierId")] ?: o.optLong("courierId")
+                    val existing = localOrders.firstOrNull { it.syncId == rSyncId || it.invoiceNumber == rInv }
+                    if (existing == null) {
+                        val newId = saleDao.insertOrder(
+                            SaleOrderEntity(
+                                syncId = rSyncId,
+                                invoiceNumber = rInv,
+                                orderType = o.getString("orderType"),
+                                paymentMethod = o.getString("paymentMethod"),
+                                subtotal = o.getDouble("subtotal"),
+                                discountAmount = o.optDouble("discountAmount", 0.0),
+                                deliveryFee = o.optDouble("deliveryFee", 0.0),
+                                grandTotal = o.getDouble("grandTotal"),
+                                totalCost = o.getDouble("totalCost"),
+                                returnedAmount = o.optDouble("returnedAmount", 0.0),
+                                customerId = mappedCustId,
+                                customerName = o.optString("customerName", ""),
+                                customerPhone = o.optString("customerPhone", ""),
+                                deliveryAddress = o.optString("deliveryAddress", ""),
+                                courierId = mappedCourierId,
+                                courierName = o.optString("courierName", ""),
+                                deliveryStatus = o.optString("deliveryStatus", "COMPLETED"),
+                                isCourierSettled = o.optBoolean("isCourierSettled", false),
+                                notes = o.optString("notes", ""),
+                                createdAt = o.optLong("createdAt", now),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        if (rId > 0L) orderIdMap[rId] = newId
+                        ordersUpdatedFromRemote.add(newId)
+                        pulled++
+                    } else {
+                        if (rId > 0L) orderIdMap[rId] = existing.id
+                        if (rUpdated > existing.updatedAt) {
+                            if (existing.syncStatus == SyncStatus.PENDING) conflicts++
+                            saleDao.updateOrder(
+                                existing.copy(
+                                    syncId = rSyncId,
+                                    invoiceNumber = rInv,
+                                    orderType = o.getString("orderType"),
+                                    paymentMethod = o.getString("paymentMethod"),
+                                    subtotal = o.getDouble("subtotal"),
+                                    discountAmount = o.optDouble("discountAmount", 0.0),
+                                    deliveryFee = o.optDouble("deliveryFee", 0.0),
+                                    grandTotal = o.getDouble("grandTotal"),
+                                    totalCost = o.getDouble("totalCost"),
+                                    returnedAmount = o.optDouble("returnedAmount", 0.0),
+                                    customerId = mappedCustId,
+                                    customerName = o.optString("customerName", ""),
+                                    customerPhone = o.optString("customerPhone", ""),
+                                    deliveryAddress = o.optString("deliveryAddress", ""),
+                                    courierId = mappedCourierId,
+                                    courierName = o.optString("courierName", ""),
+                                    deliveryStatus = o.optString("deliveryStatus", existing.deliveryStatus),
+                                    isCourierSettled = o.optBoolean("isCourierSettled", existing.isCourierSettled),
+                                    notes = o.optString("notes", ""),
+                                    updatedAt = rUpdated,
+                                    syncStatus = SyncStatus.SYNCED
+                                )
+                            )
+                            ordersUpdatedFromRemote.add(existing.id)
+                            pulled++
+                        } else if (existing.syncStatus == SyncStatus.PENDING && existing.updatedAt > rUpdated && rUpdated > 0L) {
+                            conflicts++
+                        }
+                    }
+                }
+            }
+
+            root.optJSONArray("orderItems")?.let { arr ->
+                val grouped = mutableMapOf<Long, MutableList<SaleOrderItemEntity>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val localOrderId = orderIdMap[o.optLong("orderId", 0L)] ?: o.optLong("orderId", 0L)
+                    if (localOrderId in ordersUpdatedFromRemote) {
+                        val localProdId = prodIdMap[o.optLong("productId", 0L)] ?: o.optLong("productId", 0L)
+                        grouped.getOrPut(localOrderId) { mutableListOf() }.add(
+                            SaleOrderItemEntity(
+                                orderId = localOrderId,
+                                productId = localProdId,
+                                productNameEn = o.getString("productNameEn"),
+                                productNameAr = o.getString("productNameAr"),
+                                barcode = o.optString("barcode", ""),
+                                unitType = o.optString("unitType", "PIECE"),
+                                quantity = o.getDouble("quantity"),
+                                returnedQuantity = o.optDouble("returnedQuantity", 0.0),
+                                unitPrice = o.getDouble("unitPrice"),
+                                unitCost = o.getDouble("unitCost"),
+                                lineTotal = o.getDouble("lineTotal")
+                            )
+                        )
+                    }
+                }
+                grouped.forEach { (ordId, items) ->
+                    saleDao.deleteItemsByOrderId(ordId)
+                    saleDao.insertItems(items)
+                }
+            }
+
+            // 8. Returns
+            val localReturns = saleDao.getAllReturnsOnce()
+            root.optJSONArray("returns")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localReturns.firstOrNull { it.syncId == rSyncId }
+                    if (existing == null) {
+                        val localOrderId = orderIdMap[o.optLong("orderId", 0L)] ?: o.optLong("orderId", 0L)
+                        val localProdId = prodIdMap[o.optLong("productId", 0L)] ?: o.optLong("productId", 0L)
+                        saleDao.insertReturn(
+                            SaleReturnEntity(
+                                syncId = rSyncId,
+                                orderId = localOrderId,
+                                invoiceNumber = o.getString("invoiceNumber"),
+                                productId = localProdId,
+                                productNameEn = o.getString("productNameEn"),
+                                productNameAr = o.getString("productNameAr"),
+                                returnedQty = o.getDouble("returnedQty"),
+                                refundAmount = o.getDouble("refundAmount"),
+                                restoredCost = o.getDouble("restoredCost"),
+                                reason = o.optString("reason", ""),
+                                createdAt = o.optLong("createdAt", now),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        pulled++
+                    }
+                }
+            }
+
+            // 9. Purchases + Items
+            val purchIdMap = mutableMapOf<Long, Long>()
+            val purchasesUpdatedFromRemote = mutableSetOf<Long>()
+            val localPurchases = purchaseDao.getAllInvoicesOnce()
+            root.optJSONArray("purchases")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rId = o.optLong("id", 0L)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rInv = o.getString("invoiceNumber")
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localPurchases.firstOrNull { it.syncId == rSyncId || it.invoiceNumber == rInv }
+                    if (existing == null) {
+                        val newId = purchaseDao.insertInvoice(
+                            PurchaseInvoiceEntity(
+                                syncId = rSyncId,
+                                invoiceNumber = rInv,
+                                supplierName = o.getString("supplierName"),
+                                totalAmount = o.getDouble("totalAmount"),
+                                notes = o.optString("notes", ""),
+                                createdAt = o.optLong("createdAt", now),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        if (rId > 0L) purchIdMap[rId] = newId
+                        purchasesUpdatedFromRemote.add(newId)
+                        pulled++
+                    } else {
+                        if (rId > 0L) purchIdMap[rId] = existing.id
+                    }
+                }
+            }
+            root.optJSONArray("purchaseItems")?.let { arr ->
+                val grouped = mutableMapOf<Long, MutableList<PurchaseItemEntity>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val localPurchId = purchIdMap[o.optLong("purchaseId", 0L)] ?: o.optLong("purchaseId", 0L)
+                    if (localPurchId in purchasesUpdatedFromRemote) {
+                        val localProdId = prodIdMap[o.optLong("productId", 0L)] ?: o.optLong("productId", 0L)
+                        grouped.getOrPut(localPurchId) { mutableListOf() }.add(
+                            PurchaseItemEntity(
+                                purchaseId = localPurchId,
+                                productId = localProdId,
+                                productNameEn = o.getString("productNameEn"),
+                                productNameAr = o.getString("productNameAr"),
+                                barcode = o.optString("barcode", ""),
+                                quantity = o.getDouble("quantity"),
+                                unitCost = o.getDouble("unitCost"),
+                                lineTotal = o.getDouble("lineTotal")
+                            )
+                        )
+                    }
+                }
+                grouped.forEach { (pId, items) ->
+                    purchaseDao.deleteItemsByPurchaseId(pId)
+                    purchaseDao.insertItems(items)
+                }
+            }
+
+            // 10. Spoilage
+            val localSpoilage = spoilageDao.getAllOnce()
+            root.optJSONArray("spoilage")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localSpoilage.firstOrNull { it.syncId == rSyncId }
+                    if (existing == null) {
+                        val localProdId = prodIdMap[o.optLong("productId", 0L)] ?: o.optLong("productId", 0L)
+                        spoilageDao.insert(
+                            SpoilageLogEntity(
+                                syncId = rSyncId,
+                                productId = localProdId,
+                                productNameEn = o.getString("productNameEn"),
+                                productNameAr = o.getString("productNameAr"),
+                                departmentNameEn = o.optString("departmentNameEn", ""),
+                                departmentNameAr = o.optString("departmentNameAr", ""),
+                                quantity = o.getDouble("quantity"),
+                                unitCost = o.getDouble("unitCost"),
+                                lossValue = o.getDouble("lossValue"),
+                                reason = o.optString("reason", ""),
+                                createdAt = o.optLong("createdAt", now),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        pulled++
+                    }
+                }
+            }
+
+            // 11. Expenses
+            val localExpenses = expenseDao.getAllOnce()
+            root.optJSONArray("expenses")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val rSyncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() }
+                    val rUpdated = o.optLong("updatedAt", now)
+                    val existing = localExpenses.firstOrNull { it.syncId == rSyncId }
+                    if (existing == null) {
+                        expenseDao.insert(
+                            ExpenseEntity(
+                                syncId = rSyncId,
+                                category = o.getString("category"),
+                                title = o.getString("title"),
+                                amount = o.getDouble("amount"),
+                                notes = o.optString("notes", ""),
+                                createdAt = o.optLong("createdAt", now),
+                                updatedAt = rUpdated,
+                                syncStatus = SyncStatus.SYNCED
+                            )
+                        )
+                        pulled++
+                    }
+                }
+            }
+        }
+
+        val summary = "↑$pushed ↓$pulled ⚡$conflicts"
+        if (markLocalSynced) {
+            val status = if (conflicts > 0) "CONFLICT_RESOLVED" else "SUCCESS"
+            markAllLocalPendingAsSynced(status, conflicts, summary)
+        }
+        return SyncMergeResult(
+            recordsPushed = pushed,
+            recordsPulled = pulled,
+            conflictsResolved = conflicts,
+            summary = summary
+        )
+    }
+
     suspend fun importFullBackupJson(jsonText: String) {
         val root = JSONObject(jsonText)
         db.withTransaction {
+            val now = System.currentTimeMillis()
             saleDao.deleteAllReturns()
             saleDao.deleteAllOrderItems()
             saleDao.deleteAllOrders()
@@ -666,7 +1587,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
             departmentDao.deleteAll()
             customerDao.deleteAll()
             employeeDao.deleteAll()
+            presetShiftDao.deleteAll()
 
+            val existingSettings = settingsDao.getSettingsOnce()
             root.optJSONObject("settings")?.let { s ->
                 settingsDao.upsert(
                     StoreSettingsEntity(
@@ -683,9 +1606,37 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         isDarkTheme = s.optBoolean("isDarkTheme", false),
                         defaultDeliveryFee = s.optDouble("defaultDeliveryFee", 10.0),
                         receiptFooterEn = s.optString("receiptFooterEn", "Thank you for shopping with us!"),
-                        receiptFooterAr = s.optString("receiptFooterAr", "شكراً لتسوقكم معنا!")
+                        receiptFooterAr = s.optString("receiptFooterAr", "شكراً لتسوقكم معنا!"),
+                        webSyncUrl = existingSettings?.webSyncUrl ?: "",
+                        webSyncToken = existingSettings?.webSyncToken ?: "",
+                        storeSyncId = s.optString("storeSyncId", existingSettings?.storeSyncId ?: "store-main-01"),
+                        autoSyncEnabled = s.optBoolean("autoSyncEnabled", existingSettings?.autoSyncEnabled ?: true),
+                        lastSyncAt = now,
+                        lastSyncStatus = "SUCCESS",
+                        updatedAt = s.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 )
+            }
+
+            val presetArr = root.optJSONArray("presetShifts")
+            if (presetArr != null && presetArr.length() > 0) {
+                val list = (0 until presetArr.length()).map { idx ->
+                    val o = presetArr.getJSONObject(idx)
+                    PresetShiftEntity(
+                        id = o.optLong("id", 0L),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
+                        canonicalShift = o.getString("canonicalShift"),
+                        labelAr = o.optString("labelAr", ""),
+                        isDayOff = o.optBoolean("isDayOff", false),
+                        sortOrder = o.optInt("sortOrder", idx + 1),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
+                    )
+                }
+                presetShiftDao.insertAll(list)
+            } else {
+                presetShiftDao.insertAll(SeedData.defaultPresetShifts().map { it.copy(syncStatus = SyncStatus.SYNCED) })
             }
 
             root.optJSONArray("departments")?.let { arr ->
@@ -693,12 +1644,15 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     DepartmentEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         code = o.getString("code"),
                         nameEn = o.getString("nameEn"),
                         nameAr = o.getString("nameAr"),
                         iconKey = o.optString("iconKey", "category"),
                         colorHex = o.optLong("colorHex", 0xFF0F766EL),
-                        sortOrder = o.optInt("sortOrder", idx)
+                        sortOrder = o.optInt("sortOrder", idx),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 departmentDao.insertAll(list)
@@ -709,6 +1663,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     ProductEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         departmentId = o.getLong("departmentId"),
                         nameEn = o.getString("nameEn"),
                         nameAr = o.getString("nameAr"),
@@ -720,7 +1675,8 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         stockQty = o.getDouble("stockQty"),
                         lowStockThreshold = o.optDouble("lowStockThreshold", 5.0),
                         expiryDateMillis = if (o.isNull("expiryDateMillis")) null else o.getLong("expiryDateMillis"),
-                        updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 productDao.insertAll(list)
@@ -731,11 +1687,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     CustomerEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         name = o.getString("name"),
                         phone = o.optString("phone", ""),
                         address = o.optString("address", ""),
                         creditBalance = o.optDouble("creditBalance", 0.0),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", now),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 customerDao.insertAll(list)
@@ -747,6 +1706,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     saleDao.insertOrder(
                         SaleOrderEntity(
                             id = o.getLong("id"),
+                            syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                             invoiceNumber = o.getString("invoiceNumber"),
                             orderType = o.getString("orderType"),
                             paymentMethod = o.getString("paymentMethod"),
@@ -765,7 +1725,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                             deliveryStatus = o.optString("deliveryStatus", "COMPLETED"),
                             isCourierSettled = o.optBoolean("isCourierSettled", false),
                             notes = o.optString("notes", ""),
-                            createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                            createdAt = o.optLong("createdAt", now),
+                            updatedAt = o.optLong("updatedAt", now),
+                            syncStatus = SyncStatus.SYNCED
                         )
                     )
                 }
@@ -797,6 +1759,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     SaleReturnEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         orderId = o.getLong("orderId"),
                         invoiceNumber = o.getString("invoiceNumber"),
                         productId = o.getLong("productId"),
@@ -806,7 +1769,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         refundAmount = o.getDouble("refundAmount"),
                         restoredCost = o.getDouble("restoredCost"),
                         reason = o.optString("reason", ""),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", now),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 saleDao.insertReturns(list)
@@ -818,11 +1783,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     purchaseDao.insertInvoice(
                         PurchaseInvoiceEntity(
                             id = o.getLong("id"),
+                            syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                             invoiceNumber = o.getString("invoiceNumber"),
                             supplierName = o.getString("supplierName"),
                             totalAmount = o.getDouble("totalAmount"),
                             notes = o.optString("notes", ""),
-                            createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                            createdAt = o.optLong("createdAt", now),
+                            updatedAt = o.optLong("updatedAt", now),
+                            syncStatus = SyncStatus.SYNCED
                         )
                     )
                 }
@@ -851,6 +1819,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     SpoilageLogEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         productId = o.getLong("productId"),
                         productNameEn = o.getString("productNameEn"),
                         productNameAr = o.getString("productNameAr"),
@@ -860,7 +1829,9 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         unitCost = o.getDouble("unitCost"),
                         lossValue = o.getDouble("lossValue"),
                         reason = o.optString("reason", ""),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", now),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 spoilageDao.insertAll(list)
@@ -871,11 +1842,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     ExpenseEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         category = o.getString("category"),
                         title = o.getString("title"),
                         amount = o.getDouble("amount"),
                         notes = o.optString("notes", ""),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", now),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 expenseDao.insertAll(list)
@@ -886,6 +1860,7 @@ class ErpRepository(private val db: MarketErpDatabase) {
                     val o = arr.getJSONObject(idx)
                     EmployeeEntity(
                         id = o.getLong("id"),
+                        syncId = o.optString("syncId", "").ifBlank { UUID.randomUUID().toString() },
                         nameEn = o.getString("nameEn"),
                         nameAr = o.getString("nameAr"),
                         role = o.optString("role", "STAFF"),
@@ -906,12 +1881,14 @@ class ErpRepository(private val db: MarketErpDatabase) {
                         wedModified = o.optBoolean("wedModified", false),
                         thuModified = o.optBoolean("thuModified", false),
                         friModified = o.optBoolean("friModified", false),
-                        baseSalary = o.optDouble("baseSalary", 6000.0),
+                        baseSalary = o.optDouble("baseSalary", 3000.0),
                         advances = o.optDouble("advances", 0.0),
                         bonuses = o.optDouble("bonuses", 0.0),
                         deductions = o.optDouble("deductions", 0.0),
                         lastPaidAt = if (o.isNull("lastPaidAt")) null else o.getLong("lastPaidAt"),
-                        sortOrder = o.optInt("sortOrder", idx)
+                        sortOrder = o.optInt("sortOrder", idx),
+                        updatedAt = o.optLong("updatedAt", now),
+                        syncStatus = SyncStatus.SYNCED
                     )
                 }
                 employeeDao.insertAll(list)

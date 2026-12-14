@@ -5,7 +5,10 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.example.data.local.dao.SaleOrderWithItems
 import com.example.data.local.entity.EmployeeEntity
+import com.example.data.local.entity.PresetShiftEntity
 import com.example.data.local.entity.StoreSettingsEntity
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -37,6 +40,18 @@ enum class WeekDay(val index: Int, val labelEn: String, val labelAr: String, val
     }
 }
 
+data class WeeklyScheduleStats(
+    val totalEmployees: Int = 0,
+    val totalWorkDays: Int = 0,
+    val totalDaysOff: Int = 0,
+    val attendanceByDay: Map<WeekDay, Int> = emptyMap(),
+    val offByDay: Map<WeekDay, Int> = emptyMap(),
+    val highestAttendanceDay: Pair<WeekDay, Int>? = null,
+    val lowestAttendanceDay: Pair<WeekDay, Int>? = null,
+    val highestOffDay: Pair<WeekDay, Int>? = null,
+    val lowestOffDay: Pair<WeekDay, Int>? = null
+)
+
 object ShiftFormatter {
     val presetShifts = listOf(
         "OFF",
@@ -55,27 +70,63 @@ object ShiftFormatter {
         "9:00 AM to 5:00 PM"
     )
 
-    fun localizeShift(raw: String, isArabic: Boolean): String {
+    fun localizeShift(
+        raw: String,
+        isArabic: Boolean,
+        presets: List<PresetShiftEntity> = emptyList()
+    ): String {
         val trimmed = raw.trim()
-        if (trimmed.equals("OFF", ignoreCase = true) || trimmed.equals("Day Off", ignoreCase = true) || trimmed == "إجازة") {
+        val matchedPreset = presets.firstOrNull {
+            it.canonicalShift.equals(trimmed, ignoreCase = true) ||
+                (it.labelAr.isNotBlank() && it.labelAr == trimmed)
+        }
+        if (matchedPreset != null) {
+            if (matchedPreset.isDayOff) {
+                return if (isArabic) matchedPreset.labelAr.ifBlank { "إجازة" } else "Day Off"
+            }
+            return if (isArabic) {
+                matchedPreset.labelAr.ifBlank { translateCanonicalShiftAr(matchedPreset.canonicalShift) }
+            } else {
+                matchedPreset.canonicalShift
+            }
+        }
+
+        if (isOff(trimmed)) {
             return if (isArabic) "إجازة" else "Day Off"
         }
         if (!isArabic) return trimmed
+        return translateCanonicalShiftAr(trimmed)
+    }
 
-        // Parse patterns like "8:00 PM to 7:00 AM"
+    private fun translateCanonicalShiftAr(trimmed: String): String {
         val regex = Regex("""^(\d{1,2}(?::\d{2})?)\s*(AM|PM)\s+to\s+(\d{1,2}(?::\d{2})?)\s*(AM|PM)$""", RegexOption.IGNORE_CASE)
         val match = regex.matchEntire(trimmed)
         if (match != null) {
-            val start = formatHourAr(match.groupValues[1], match.groupValues[2].uppercase(Locale.US))
-            val end = formatHourAr(match.groupValues[3], match.groupValues[4].uppercase(Locale.US))
+            val startHour = match.groupValues[1].substringBefore(":").toIntOrNull()
+            val startPeriod = match.groupValues[2].uppercase(Locale.US)
+            val endHour = match.groupValues[3].substringBefore(":").toIntOrNull()
+            val endPeriod = match.groupValues[4].uppercase(Locale.US)
+            val isAfternoonToDawn = startHour == 4 && startPeriod == "PM" && endHour in 1..4 && endPeriod == "AM"
+            val start = formatHourAr(match.groupValues[1], startPeriod, preferAsr = isAfternoonToDawn)
+            val end = formatHourAr(match.groupValues[3], endPeriod, preferFajr = (endHour in 1..4 && endPeriod == "AM"))
             return "من $start إلى $end"
         }
         return trimmed
     }
 
-    private fun formatHourAr(timeStr: String, period: String): String {
+    private fun formatHourAr(
+        timeStr: String,
+        period: String,
+        preferAsr: Boolean = false,
+        preferFajr: Boolean = false
+    ): String {
         val cleanTime = if (timeStr.endsWith(":00")) timeStr.removeSuffix(":00") else timeStr
-        val periodAr = if (period == "AM") "صباحًا" else "مساءً"
+        val periodAr = when {
+            period == "PM" && preferAsr -> "عصرًا"
+            period == "AM" && preferFajr -> "فجرًا"
+            period == "AM" -> "صباحًا"
+            else -> "مساءً"
+        }
         return "$cleanTime $periodAr"
     }
 
@@ -98,6 +149,9 @@ object ShiftFormatter {
         WeekDay.THU -> emp.thuModified
         WeekDay.FRI -> emp.friModified
     }
+
+    fun hasAnyModifiedDay(emp: EmployeeEntity): Boolean =
+        WeekDay.entries.any { isDayModified(emp, it) }
 
     fun isOff(shift: String): Boolean {
         val t = shift.trim()
@@ -122,6 +176,33 @@ object ShiftFormatter {
         WeekDay.WED -> emp.copy(wedShift = newShift, wedModified = modified)
         WeekDay.THU -> emp.copy(thuShift = newShift, thuModified = modified)
         WeekDay.FRI -> emp.copy(friShift = newShift, friModified = modified)
+    }
+
+    fun computeWeeklyStats(employees: List<EmployeeEntity>): WeeklyScheduleStats {
+        if (employees.isEmpty()) return WeeklyScheduleStats()
+        val totalWork = employees.sumOf { countWorkDays(it) }
+        val totalOff = employees.sumOf { countDaysOff(it) }
+        val attendanceByDay = WeekDay.entries.associateWith { day ->
+            employees.count { !isOff(getDayShift(it, day)) }
+        }
+        val offByDay = WeekDay.entries.associateWith { day ->
+            employees.count { isOff(getDayShift(it, day)) }
+        }
+        val maxAtt = attendanceByDay.maxByOrNull { it.value }?.toPair()
+        val minAtt = attendanceByDay.minByOrNull { it.value }?.toPair()
+        val maxOff = offByDay.maxByOrNull { it.value }?.toPair()
+        val minOff = offByDay.minByOrNull { it.value }?.toPair()
+        return WeeklyScheduleStats(
+            totalEmployees = employees.size,
+            totalWorkDays = totalWork,
+            totalDaysOff = totalOff,
+            attendanceByDay = attendanceByDay,
+            offByDay = offByDay,
+            highestAttendanceDay = maxAtt,
+            lowestAttendanceDay = minAtt,
+            highestOffDay = maxOff,
+            lowestOffDay = minOff
+        )
     }
 }
 
@@ -218,22 +299,144 @@ object FormatUtils {
         return sb.toString()
     }
 
-    fun buildScheduleShareText(employees: List<EmployeeEntity>, strings: AppStrings): String {
+    fun buildScheduleShareText(
+        employees: List<EmployeeEntity>,
+        strings: AppStrings,
+        presets: List<PresetShiftEntity> = emptyList()
+    ): String {
         val isAr = strings.isArabic
+        val stats = ShiftFormatter.computeWeeklyStats(employees)
         val sb = StringBuilder()
-        sb.appendLine(if (isAr) "جدول الدوام الأسبوعي للموظفين" else "Weekly Staff Shift Schedule")
+        sb.appendLine(if (isAr) "جدول الدوام الأسبوعي للموظفين (السبت - الجمعة)" else "Weekly Staff Shift Schedule (Sat - Fri)")
         sb.appendLine("================================")
         employees.forEach { emp ->
             val name = if (isAr) emp.nameAr else emp.nameEn
-            sb.appendLine("$name (${ShiftFormatter.localizeShift(emp.regularShift, isAr)})")
+            val work = ShiftFormatter.countWorkDays(emp)
+            val off = 7 - work
+            sb.appendLine("$name • ${strings.regularShift}: ${ShiftFormatter.localizeShift(emp.regularShift, isAr, presets)} (${strings.workDaysCol}: $work | ${strings.daysOffCol}: $off)")
             WeekDay.entries.forEach { day ->
                 val dayName = if (isAr) day.labelAr else day.labelEn
-                val shift = ShiftFormatter.localizeShift(ShiftFormatter.getDayShift(emp, day), isAr)
-                sb.appendLine("  - $dayName: $shift")
+                val shift = ShiftFormatter.localizeShift(ShiftFormatter.getDayShift(emp, day), isAr, presets)
+                val modMark = if (ShiftFormatter.isDayModified(emp, day)) " *" else ""
+                sb.appendLine("  - $dayName: $shift$modMark")
             }
             sb.appendLine()
         }
+        sb.appendLine("--------------------------------")
+        sb.appendLine(strings.weeklySummaryTitle)
+        sb.appendLine("${strings.totalWorkDaysLabel}: ${stats.totalWorkDays} | ${strings.totalDaysOffLabel}: ${stats.totalDaysOff}")
+        stats.highestAttendanceDay?.let { (d, c) ->
+            sb.appendLine("${strings.highestAttendanceLabel}: ${if (isAr) d.labelAr else d.labelEn} ($c)")
+        }
+        stats.lowestAttendanceDay?.let { (d, c) ->
+            sb.appendLine("${strings.lowestAttendanceLabel}: ${if (isAr) d.labelAr else d.labelEn} ($c)")
+        }
+        stats.highestOffDay?.let { (d, c) ->
+            sb.appendLine("${strings.highestOffLabel}: ${if (isAr) d.labelAr else d.labelEn} ($c)")
+        }
         return sb.toString()
+    }
+
+    fun buildScheduleCsv(
+        employees: List<EmployeeEntity>,
+        strings: AppStrings,
+        presets: List<PresetShiftEntity> = emptyList()
+    ): String {
+        val isAr = strings.isArabic
+        val stats = ShiftFormatter.computeWeeklyStats(employees)
+        val sb = StringBuilder()
+        // Header
+        val dayHeaders = WeekDay.entries.joinToString(",") { "\"${if (isAr) it.labelAr else it.labelEn}\"" }
+        sb.appendLine("\"${strings.navStaff}\",\"${strings.employeeRole}\",\"${strings.regularShift}\",$dayHeaders,\"${strings.workDaysCol}\",\"${strings.daysOffCol}\"")
+        employees.forEach { emp ->
+            val name = if (isAr) emp.nameAr else emp.nameEn
+            val roleLabel = when {
+                emp.isCourier -> strings.roleCourier
+                emp.role == "CASHIER" -> strings.roleCashier
+                emp.role == "MANAGER" -> strings.roleManager
+                else -> strings.roleStaff
+            }
+            val reg = ShiftFormatter.localizeShift(emp.regularShift, isAr, presets)
+            val days = WeekDay.entries.joinToString(",") { d ->
+                "\"${ShiftFormatter.localizeShift(ShiftFormatter.getDayShift(emp, d), isAr, presets)}\""
+            }
+            val work = ShiftFormatter.countWorkDays(emp)
+            val off = 7 - work
+            sb.appendLine("\"$name\",\"$roleLabel\",\"$reg\",$days,$work,$off")
+        }
+        val attCols = WeekDay.entries.joinToString(",") { d -> (stats.attendanceByDay[d] ?: 0).toString() }
+        val offCols = WeekDay.entries.joinToString(",") { d -> (stats.offByDay[d] ?: 0).toString() }
+        sb.appendLine("\"${strings.dailyAttendanceRow}\",\"\",\"\",$attCols,${stats.totalWorkDays},\"\"")
+        sb.appendLine("\"${strings.dailyDaysOffRow}\",\"\",\"\",$offCols,\"\",${stats.totalDaysOff}")
+        return sb.toString()
+    }
+
+    fun buildScheduleJson(
+        employees: List<EmployeeEntity>,
+        strings: AppStrings,
+        presets: List<PresetShiftEntity> = emptyList()
+    ): String {
+        val isAr = strings.isArabic
+        val stats = ShiftFormatter.computeWeeklyStats(employees)
+        val root = JSONObject()
+        root.put("language", if (isAr) "ar" else "en")
+        root.put("generatedAt", System.currentTimeMillis())
+        root.put("summary", JSONObject().apply {
+            put("totalEmployees", stats.totalEmployees)
+            put("totalWorkDays", stats.totalWorkDays)
+            put("totalDaysOff", stats.totalDaysOff)
+            stats.highestAttendanceDay?.let { (d, c) ->
+                put("highestAttendanceDay", if (isAr) d.labelAr else d.labelEn)
+                put("highestAttendanceCount", c)
+            }
+            stats.lowestAttendanceDay?.let { (d, c) ->
+                put("lowestAttendanceDay", if (isAr) d.labelAr else d.labelEn)
+                put("lowestAttendanceCount", c)
+            }
+            stats.highestOffDay?.let { (d, c) ->
+                put("highestOffDay", if (isAr) d.labelAr else d.labelEn)
+                put("highestOffCount", c)
+            }
+            put("dailyAttendance", JSONObject().apply {
+                WeekDay.entries.forEach { d ->
+                    put(if (isAr) d.labelAr else d.labelEn, stats.attendanceByDay[d] ?: 0)
+                }
+            })
+            put("dailyDaysOff", JSONObject().apply {
+                WeekDay.entries.forEach { d ->
+                    put(if (isAr) d.labelAr else d.labelEn, stats.offByDay[d] ?: 0)
+                }
+            })
+        })
+        root.put("employees", JSONArray().apply {
+            employees.forEach { emp ->
+                put(JSONObject().apply {
+                    put("id", emp.id)
+                    put("syncId", emp.syncId)
+                    put("name", if (isAr) emp.nameAr else emp.nameEn)
+                    put("nameEn", emp.nameEn)
+                    put("nameAr", emp.nameAr)
+                    put("role", emp.role)
+                    put("regularShift", emp.regularShift)
+                    put("regularShiftLocalized", ShiftFormatter.localizeShift(emp.regularShift, isAr, presets))
+                    put("workDays", ShiftFormatter.countWorkDays(emp))
+                    put("daysOff", ShiftFormatter.countDaysOff(emp))
+                    put("schedule", JSONObject().apply {
+                        WeekDay.entries.forEach { day ->
+                            val raw = ShiftFormatter.getDayShift(emp, day)
+                            put(day.name, JSONObject().apply {
+                                put("dayLabel", if (isAr) day.labelAr else day.labelEn)
+                                put("canonical", raw)
+                                put("localized", ShiftFormatter.localizeShift(raw, isAr, presets))
+                                put("modified", ShiftFormatter.isDayModified(emp, day))
+                                put("isDayOff", ShiftFormatter.isOff(raw))
+                            })
+                        }
+                    })
+                })
+            }
+        })
+        return root.toString(2)
     }
 
     fun shareText(context: Context, title: String, text: String) {

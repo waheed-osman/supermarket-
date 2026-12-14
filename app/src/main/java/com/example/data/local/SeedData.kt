@@ -4,6 +4,7 @@ import com.example.data.local.entity.CustomerEntity
 import com.example.data.local.entity.DepartmentEntity
 import com.example.data.local.entity.EmployeeEntity
 import com.example.data.local.entity.ExpenseEntity
+import com.example.data.local.entity.PresetShiftEntity
 import com.example.data.local.entity.ProductEntity
 import com.example.data.local.entity.PurchaseInvoiceEntity
 import com.example.data.local.entity.PurchaseItemEntity
@@ -16,6 +17,23 @@ object SeedData {
     private const val DAY_MS = 24L * 60L * 60L * 1000L
 
     fun defaultSettings(): StoreSettingsEntity = StoreSettingsEntity()
+
+    fun defaultPresetShifts(): List<PresetShiftEntity> = listOf(
+        PresetShiftEntity(canonicalShift = "OFF", labelAr = "إجازة", isDayOff = true, sortOrder = 1),
+        PresetShiftEntity(canonicalShift = "8:00 PM to 7:00 AM", labelAr = "من 8 مساءً إلى 7 صباحًا", sortOrder = 2),
+        PresetShiftEntity(canonicalShift = "6:00 PM to 5:00 AM", labelAr = "من 6 مساءً إلى 5 صباحًا", sortOrder = 3),
+        PresetShiftEntity(canonicalShift = "11:00 PM to 10:00 AM", labelAr = "من 11 مساءً إلى 10 صباحًا", sortOrder = 4),
+        PresetShiftEntity(canonicalShift = "11:00 AM to 10:00 PM", labelAr = "من 11 صباحًا إلى 10 مساءً", sortOrder = 5),
+        PresetShiftEntity(canonicalShift = "7:00 AM to 7:00 PM", labelAr = "من 7 صباحًا إلى 7 مساءً", sortOrder = 6),
+        PresetShiftEntity(canonicalShift = "7:00 PM to 6:00 AM", labelAr = "من 7 مساءً إلى 6 صباحًا", sortOrder = 7),
+        PresetShiftEntity(canonicalShift = "11:00 PM to 11:00 AM", labelAr = "من 11 مساءً إلى 11 صباحًا", sortOrder = 8),
+        PresetShiftEntity(canonicalShift = "7:00 PM to 9:00 PM", labelAr = "من 7 مساءً إلى 9 مساءً", sortOrder = 9),
+        PresetShiftEntity(canonicalShift = "9:00 PM to 1:00 PM", labelAr = "من 9 مساءً إلى 1 مساءً", sortOrder = 10),
+        PresetShiftEntity(canonicalShift = "10:00 PM to 10:00 AM", labelAr = "من 10 مساءً إلى 10 صباحًا", sortOrder = 11),
+        PresetShiftEntity(canonicalShift = "7:00 PM to 7:00 AM", labelAr = "من 7 مساءً إلى 7 صباحًا", sortOrder = 12),
+        PresetShiftEntity(canonicalShift = "4:00 PM to 3:00 AM", labelAr = "من 4 عصرًا إلى 3 فجرًا", sortOrder = 13),
+        PresetShiftEntity(canonicalShift = "9:00 AM to 5:00 PM", labelAr = "من 9 صباحًا إلى 5 مساءً", sortOrder = 14)
+    )
 
     fun defaultDepartments(): List<DepartmentEntity> = listOf(
         DepartmentEntity(

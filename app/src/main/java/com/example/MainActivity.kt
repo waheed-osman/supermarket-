@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory2
@@ -30,7 +32,11 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -110,6 +116,11 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
     val spoilageLogs by viewModel.spoilageLogs.collectAsStateWithLifecycle()
     val expenses by viewModel.expenses.collectAsStateWithLifecycle()
     val employees by viewModel.employees.collectAsStateWithLifecycle()
+    val presetShifts by viewModel.presetShifts.collectAsStateWithLifecycle()
+    val syncLogs by viewModel.syncLogs.collectAsStateWithLifecycle()
+    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val kpis by viewModel.dashboardKpis.collectAsStateWithLifecycle()
     val courierSummaries by viewModel.courierSummaries.collectAsStateWithLifecycle()
     val posState by viewModel.posState.collectAsStateWithLifecycle()
@@ -217,6 +228,40 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
                                 }
                             },
                             actions = {
+                                IconButton(
+                                    onClick = {
+                                        if (settings.webSyncUrl.isNotBlank()) {
+                                            viewModel.syncNow(strings)
+                                        } else {
+                                            viewModel.selectTab(AppTab.FINANCE)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("topbar_sync_button")
+                                ) {
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        BadgedBox(
+                                            badge = {
+                                                if (pendingSyncCount > 0) {
+                                                    Badge { Text(pendingSyncCount.toString()) }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = when {
+                                                    !isOnline -> Icons.Default.CloudOff
+                                                    settings.webSyncUrl.isNotBlank() && pendingSyncCount == 0 -> Icons.Default.CloudDone
+                                                    else -> Icons.Default.Sync
+                                                },
+                                                contentDescription = strings.syncNowLabel
+                                            )
+                                        }
+                                    }
+                                }
                                 IconButton(
                                     onClick = { viewModel.toggleDarkTheme() },
                                     modifier = Modifier.testTag("theme_toggle_button")
@@ -332,11 +377,21 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
                                 AppTab.STAFF -> StaffScreen(
                                     settings = settings,
                                     employees = employees,
+                                    presetShifts = presetShifts,
                                     onSaveEmployee = { viewModel.saveEmployee(it) },
                                     onDeleteEmployee = { viewModel.deleteEmployee(it) },
                                     onUpdateDayShift = { emp, day, shift, mod ->
                                         viewModel.updateEmployeeDayShift(emp, day, shift, mod)
                                     },
+                                    onResetWeekToRegular = { viewModel.resetEmployeeWeekToRegular(it) },
+                                    onApplyShiftToDays = { emp, days, shift, mod ->
+                                        viewModel.applyShiftToEmployeeDays(emp, days, shift, mod)
+                                    },
+                                    onSwapDays = { emp, dayA, dayB ->
+                                        viewModel.swapEmployeeDays(emp, dayA, dayB)
+                                    },
+                                    onSavePresetShift = { viewModel.savePresetShift(it) },
+                                    onDeletePresetShift = { viewModel.deletePresetShift(it) },
                                     onPaySalary = { emp, title, notes ->
                                         viewModel.payEmployeeSalary(emp, title, notes, strings.salaryPaidSuccess)
                                     }
@@ -349,6 +404,10 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
                                     purchases = purchases,
                                     spoilageLogs = spoilageLogs,
                                     expenses = expenses,
+                                    syncLogs = syncLogs,
+                                    pendingSyncCount = pendingSyncCount,
+                                    isOnline = isOnline,
+                                    isSyncing = isSyncing,
                                     onRecordPurchase = { sup, lines, notes ->
                                         viewModel.recordPurchase(sup, lines, notes, strings.purchaseRecordedMsg)
                                     },
@@ -364,6 +423,13 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
                                     onRestoreJsonBackup = { json ->
                                         viewModel.restoreFromJson(json, strings.restoreSuccessMsg, strings.restoreErrorMsg)
                                     },
+                                    onMergeJsonSync = { json ->
+                                        viewModel.mergeFromJson(json, strings.syncSuccessMsg, strings.restoreErrorMsg)
+                                    },
+                                    onSaveSyncConfig = { url, token, storeId, autoSync ->
+                                        viewModel.updateStoreSyncConfig(url, token, storeId, autoSync, strings.syncConfigSavedMsg)
+                                    },
+                                    onSyncNow = { viewModel.syncNow(strings) },
                                     onShowReceipt = { viewModel.showReceipt(it) }
                                 )
                             }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,17 +21,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +46,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +73,7 @@ import com.example.data.local.entity.ProductEntity
 import com.example.data.local.entity.SaleReturnEntity
 import com.example.data.local.entity.SpoilageLogEntity
 import com.example.data.local.entity.StoreSettingsEntity
+import com.example.data.local.entity.SyncLogEntity
 import com.example.i18n.FormatUtils
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.BarcodeScannerDialog
@@ -78,6 +88,10 @@ fun FinanceScreen(
     purchases: List<PurchaseInvoiceWithItems>,
     spoilageLogs: List<SpoilageLogEntity>,
     expenses: List<ExpenseEntity>,
+    syncLogs: List<SyncLogEntity>,
+    pendingSyncCount: Int,
+    isOnline: Boolean,
+    isSyncing: Boolean,
     onRecordPurchase: (String, List<PurchaseLineDraft>, String) -> Unit,
     onRecordSpoilage: (ProductEntity, Double, String) -> Unit,
     onAddExpense: (String, String, Double, String) -> Unit,
@@ -85,10 +99,13 @@ fun FinanceScreen(
     onExportJsonBackup: suspend () -> String,
     onExportCsvReport: suspend () -> String,
     onRestoreJsonBackup: (String) -> Unit,
+    onMergeJsonSync: (String) -> Unit,
+    onSaveSyncConfig: (String, String, String, Boolean) -> Unit,
+    onSyncNow: () -> Unit,
     onShowReceipt: (SaleOrderWithItems) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var activeTab by remember { mutableStateOf(0) } // 0=Purchases, 1=Spoilage, 2=Expenses, 3=Reports & Backup
+    var activeTab by remember { mutableStateOf(0) } // 0=Purchases, 1=Spoilage, 2=Expenses, 3=Reports & Sync
 
     Column(
         modifier = Modifier
@@ -124,9 +141,16 @@ fun FinanceScreen(
                 purchases = purchases,
                 spoilageLogs = spoilageLogs,
                 expenses = expenses,
+                syncLogs = syncLogs,
+                pendingSyncCount = pendingSyncCount,
+                isOnline = isOnline,
+                isSyncing = isSyncing,
                 onExportJsonBackup = onExportJsonBackup,
                 onExportCsvReport = onExportCsvReport,
                 onRestoreJsonBackup = onRestoreJsonBackup,
+                onMergeJsonSync = onMergeJsonSync,
+                onSaveSyncConfig = onSaveSyncConfig,
+                onSyncNow = onSyncNow,
                 onShowReceipt = onShowReceipt
             )
         }
@@ -529,9 +553,16 @@ private fun ReportsAndBackupTab(
     purchases: List<PurchaseInvoiceWithItems>,
     spoilageLogs: List<SpoilageLogEntity>,
     expenses: List<ExpenseEntity>,
+    syncLogs: List<SyncLogEntity>,
+    pendingSyncCount: Int,
+    isOnline: Boolean,
+    isSyncing: Boolean,
     onExportJsonBackup: suspend () -> String,
     onExportCsvReport: suspend () -> String,
     onRestoreJsonBackup: (String) -> Unit,
+    onMergeJsonSync: (String) -> Unit,
+    onSaveSyncConfig: (String, String, String, Boolean) -> Unit,
+    onSyncNow: () -> Unit,
     onShowReceipt: (SaleOrderWithItems) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -540,6 +571,10 @@ private fun ReportsAndBackupTab(
     val scope = rememberCoroutineScope()
 
     var logFilter by remember { mutableStateOf("SALES") }
+    var syncUrl by remember(settings.webSyncUrl) { mutableStateOf(settings.webSyncUrl) }
+    var syncToken by remember(settings.webSyncToken) { mutableStateOf(settings.webSyncToken) }
+    var storeSyncId by remember(settings.storeSyncId) { mutableStateOf(settings.storeSyncId) }
+    var autoSyncEnabled by remember(settings.autoSyncEnabled) { mutableStateOf(settings.autoSyncEnabled) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -578,18 +613,184 @@ private fun ReportsAndBackupTab(
         }
     }
 
+    val mergeJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            if (!text.isNullOrBlank()) {
+                onMergeJsonSync(text)
+            }
+        }
+    }
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        // Web ERP Sync Center Card
+        item {
+            Card(shape = RoundedCornerShape(16.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.webSyncCenterTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isOnline) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    if (isOnline) strings.onlineLabel else strings.offlineLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // Status Metrics Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (pendingSyncCount > 0) "${strings.pendingChangesLabel}: $pendingSyncCount" else strings.allSyncedLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (pendingSyncCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "${strings.lastSyncTimeLabel}: ${settings.lastSyncAt?.let { FormatUtils.dateTime(it, isAr) } ?: strings.neverSyncedLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (settings.lastSyncConflictCount > 0 || settings.lastSyncSummary.isNotBlank()) {
+                        Text(
+                            text = "${strings.conflictsResolvedLabel}: ${settings.lastSyncConflictCount} • ${settings.lastSyncSummary}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = syncUrl,
+                        onValueChange = { syncUrl = it },
+                        label = { Text(strings.webSyncUrlLabel) },
+                        placeholder = { Text("https://erp.example.com/api/sync") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("web_sync_url_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = storeSyncId,
+                            onValueChange = { storeSyncId = it },
+                            label = { Text(strings.storeSyncIdLabel) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = syncToken,
+                            onValueChange = { syncToken = it },
+                            label = { Text(strings.webSyncTokenLabel) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.3f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.autoSyncLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = autoSyncEnabled,
+                            onCheckedChange = { autoSyncEnabled = it },
+                            modifier = Modifier.testTag("auto_sync_switch")
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onSaveSyncConfig(syncUrl, syncToken, storeSyncId, autoSyncEnabled) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_sync_config_button")
+                        ) {
+                            Text(strings.saveSyncConfig, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = {
+                                onSaveSyncConfig(syncUrl, syncToken, storeSyncId, autoSyncEnabled)
+                                onSyncNow()
+                            },
+                            enabled = !isSyncing,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sync_now_button")
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isSyncing) strings.syncingLabel else strings.syncNowLabel, maxLines = 1)
+                        }
+                    }
+
+                    if (syncLogs.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(strings.syncLogsTitle, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        syncLogs.take(4).forEach { log ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "${log.direction} • ${log.status}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    "${log.message} • ${FormatUtils.dateTime(log.createdAt, isAr)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Unified JSON Backup & Smart Merge Card
         item {
             Card(shape = RoundedCornerShape(16.dp)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(strings.backupRestoreTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { exportJsonLauncher.launch("marketerp_backup.json") },
+                            onClick = { exportJsonLauncher.launch("marketerp_sync_v2.json") },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("export_json_button")
@@ -598,6 +799,18 @@ private fun ReportsAndBackupTab(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(strings.exportJsonBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        OutlinedButton(
+                            onClick = { mergeJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("merge_json_button")
+                        ) {
+                            Icon(Icons.Default.MergeType, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.mergeJsonSync, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
                             modifier = Modifier
@@ -608,8 +821,6 @@ private fun ReportsAndBackupTab(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(strings.importJsonBackup, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { exportCsvLauncher.launch("marketerp_report.csv") },
                             modifier = Modifier.weight(1f)
@@ -622,7 +833,7 @@ private fun ReportsAndBackupTab(
                                     val json = onExportJsonBackup()
                                     FormatUtils.shareFileContent(
                                         context,
-                                        "marketerp_backup.json",
+                                        "marketerp_sync_v2.json",
                                         "application/json",
                                         json,
                                         strings.shareBackup
