@@ -107,6 +107,7 @@ private data class NavItemMeta(
 fun MarketErpRoot(viewModel: ErpViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val financeSubTab by viewModel.financeSubTab.collectAsStateWithLifecycle()
     val departments by viewModel.departments.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
@@ -233,7 +234,7 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
                                         if (settings.webSyncUrl.isNotBlank()) {
                                             viewModel.syncNow(strings)
                                         } else {
-                                            viewModel.selectTab(AppTab.FINANCE)
+                                            viewModel.openWebSyncCenter()
                                         }
                                     },
                                     modifier = Modifier.testTag("topbar_sync_button")
@@ -408,6 +409,8 @@ fun MarketErpRoot(viewModel: ErpViewModel) {
                                     pendingSyncCount = pendingSyncCount,
                                     isOnline = isOnline,
                                     isSyncing = isSyncing,
+                                    activeTab = financeSubTab,
+                                    onSelectTab = { viewModel.selectFinanceSubTab(it) },
                                     onRecordPurchase = { sup, lines, notes ->
                                         viewModel.recordPurchase(sup, lines, notes, strings.purchaseRecordedMsg)
                                     },

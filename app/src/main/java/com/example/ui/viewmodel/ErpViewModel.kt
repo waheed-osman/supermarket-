@@ -113,6 +113,9 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentTab = MutableStateFlow(AppTab.DASHBOARD)
     val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
 
+    private val _financeSubTab = MutableStateFlow(0)
+    val financeSubTab: StateFlow<Int> = _financeSubTab.asStateFlow()
+
     private val _posState = MutableStateFlow(PosState())
     val posState: StateFlow<PosState> = _posState.asStateFlow()
 
@@ -278,6 +281,15 @@ class ErpViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: AppTab) {
         _currentTab.value = tab
+    }
+
+    fun selectFinanceSubTab(subTab: Int) {
+        _financeSubTab.value = subTab
+    }
+
+    fun openWebSyncCenter() {
+        _financeSubTab.value = 3
+        _currentTab.value = AppTab.FINANCE
     }
 
     fun toggleLanguage() {

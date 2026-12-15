@@ -92,6 +92,8 @@ fun FinanceScreen(
     pendingSyncCount: Int,
     isOnline: Boolean,
     isSyncing: Boolean,
+    activeTab: Int,
+    onSelectTab: (Int) -> Unit,
     onRecordPurchase: (String, List<PurchaseLineDraft>, String) -> Unit,
     onRecordSpoilage: (ProductEntity, Double, String) -> Unit,
     onAddExpense: (String, String, Double, String) -> Unit,
@@ -105,7 +107,6 @@ fun FinanceScreen(
     onShowReceipt: (SaleOrderWithItems) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var activeTab by remember { mutableStateOf(0) } // 0=Purchases, 1=Spoilage, 2=Expenses, 3=Reports & Sync
 
     Column(
         modifier = Modifier
@@ -122,7 +123,7 @@ fun FinanceScreen(
             ).forEachIndexed { idx, (tabIdx, label) ->
                 SegmentedButton(
                     selected = activeTab == tabIdx,
-                    onClick = { activeTab = tabIdx },
+                    onClick = { onSelectTab(tabIdx) },
                     shape = SegmentedButtonDefaults.itemShape(idx, 4)
                 ) {
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
